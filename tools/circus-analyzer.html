@@ -1,0 +1,1538 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>circus 成約パターン分析</title>
+<meta name="claude:search" content="人材紹介エージェントの選考実績CSV・Excelを読み込み、候補者の属性別および企業別の内定率を集計する分析ツール。年齢・資格・年収などの属性ごとに内定率と95%信頼区間、全体比のリフトを出し、企業×属性のクロス表と勝ちパターンを抽出して、社内ナレッジ用のMarkdownを書き出す。白基調にネイビー文字と赤アクセントの業務ツール画面。成約実績アナライザー、内定率分析ダッシュボードとも呼べる。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700&family=Montserrat:wght@600;700&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>
+/* レイアウト: 固定ヘッダー + タブ切替の1カラム業務画面。宅建Jobエージェントのブランド配色に合わせる */
+:root{
+  --bg:#f3f5f6;
+  --surface:#ffffff;
+  --ink:#233d4c;
+  --muted:#6b7d87;
+  --line:#e1e7ea;
+  --red:#d85041;
+  --red-soft:#fbeeec;
+  --navy-soft:#e8eef2;
+  --good:#1f8a5f;
+  --good-soft:#e6f4ee;
+  --warn:#b7791f;
+  --warn-soft:#fdf3e2;
+  --font-body:"Noto Sans JP","Hiragino Sans","Yu Gothic",sans-serif;
+  --font-num:"Montserrat","Helvetica Neue",Arial,sans-serif;
+  --shadow:0 1px 2px rgba(35,61,76,.06),0 6px 18px rgba(35,61,76,.06);
+  color-scheme:light;
+}
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme="light"]){
+    --bg:#131c22;--surface:#1b262e;--ink:#e6edf1;--muted:#9bb0bc;--line:#2d3d47;
+    --red:#f07a6c;--red-soft:#3a2724;--navy-soft:#24323b;
+    --good:#4cc08c;--good-soft:#1d3029;--warn:#e0a94a;--warn-soft:#332818;
+    --shadow:0 1px 2px rgba(0,0,0,.3),0 6px 18px rgba(0,0,0,.25);
+    color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#131c22;--surface:#1b262e;--ink:#e6edf1;--muted:#9bb0bc;--line:#2d3d47;
+  --red:#f07a6c;--red-soft:#3a2724;--navy-soft:#24323b;
+  --good:#4cc08c;--good-soft:#1d3029;--warn:#e0a94a;--warn-soft:#332818;
+  --shadow:0 1px 2px rgba(0,0,0,.3),0 6px 18px rgba(0,0,0,.25);
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{background:var(--bg);color:var(--ink);font-family:var(--font-body);font-size:14px;line-height:1.7;-webkit-text-size-adjust:100%}
+h1,h2,h3{text-wrap:balance;margin:0}
+button{font-family:inherit;font-size:inherit;color:inherit;cursor:pointer}
+:focus-visible{outline:2px solid var(--red);outline-offset:2px}
+.num{font-family:var(--font-num);font-variant-numeric:tabular-nums}
+.wrap{max-width:1180px;margin:0 auto;padding:0 20px}
+
+/* ヘッダー */
+header{background:var(--surface);border-bottom:1px solid var(--line)}
+.head-in{display:flex;flex-wrap:wrap;gap:12px 20px;align-items:baseline;padding:18px 0 14px}
+h1{font-size:21px;font-weight:700;letter-spacing:.01em}
+h1 .mark{color:var(--red)}
+.sub{font-size:12px;color:var(--muted)}
+.privacy{margin-left:auto;font-size:11.5px;color:var(--muted);background:var(--navy-soft);border-radius:999px;padding:4px 12px}
+
+/* タブ */
+nav.tabs{display:flex;gap:2px;overflow-x:auto;scrollbar-width:thin}
+nav.tabs button{background:none;border:0;border-bottom:2px solid transparent;padding:9px 14px;font-size:13px;font-weight:500;color:var(--muted);white-space:nowrap}
+nav.tabs button[aria-selected="true"]{color:var(--ink);border-bottom-color:var(--red);font-weight:700}
+nav.tabs button:hover{color:var(--ink)}
+
+main{padding:22px 0 60px}
+section.panel{display:none}
+section.panel.on{display:block}
+
+/* カード */
+.card{background:var(--surface);border:1px solid var(--line);border-radius:10px;box-shadow:var(--shadow);padding:18px;margin-bottom:16px}
+.card > h2{font-size:15px;font-weight:700;margin-bottom:4px}
+.card > h2 + .note{margin-bottom:14px}
+.note{font-size:12px;color:var(--muted)}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+
+/* 読み込み */
+.drop{border:2px dashed var(--line);border-radius:10px;background:var(--surface);padding:26px 20px;text-align:center;transition:border-color .15s,background .15s}
+.drop.hot{border-color:var(--red);background:var(--red-soft)}
+.drop p{margin:0 0 4px;font-size:14px;font-weight:500}
+.btn{background:var(--ink);color:var(--surface);border:0;border-radius:7px;padding:9px 16px;font-size:13px;font-weight:700}
+.btn.ghost{background:transparent;color:var(--ink);border:1px solid var(--line)}
+.btn.red{background:var(--red)}
+.btn:hover{filter:brightness(1.08)}
+.banner{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;border-radius:8px;padding:10px 14px;font-size:12.5px;margin-bottom:16px}
+.banner.sample{background:var(--warn-soft);color:var(--warn);border:1px solid color-mix(in srgb,var(--warn) 30%,transparent)}
+.banner.err{background:var(--red-soft);color:var(--red);border:1px solid color-mix(in srgb,var(--red) 30%,transparent)}
+.banner strong{font-weight:700}
+
+/* タイル */
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:16px}
+.tile{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:14px 16px;box-shadow:var(--shadow)}
+.tile .k{font-size:11.5px;color:var(--muted);font-weight:500}
+.tile .v{font-family:var(--font-num);font-size:26px;font-weight:700;line-height:1.25}
+.tile .u{font-size:12px;font-weight:500;color:var(--muted);margin-left:2px}
+.tile.accent{border-left:3px solid var(--red)}
+
+/* テーブル */
+.tablebox{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:13px}
+th,td{padding:7px 10px;border-bottom:1px solid var(--line);text-align:left;vertical-align:middle}
+th{font-size:11.5px;color:var(--muted);font-weight:700;white-space:nowrap;background:var(--navy-soft);position:sticky;top:0}
+td.n,th.n{text-align:right;font-family:var(--font-num);font-variant-numeric:tabular-nums;white-space:nowrap}
+tbody tr:hover{background:var(--navy-soft)}
+th.sortable{cursor:pointer;user-select:none}
+th.sortable:hover{color:var(--ink)}
+
+/* 属性バー */
+.attrblock{margin-bottom:22px}
+.attrblock h3{font-size:13.5px;font-weight:700;display:flex;gap:8px;align-items:baseline;margin-bottom:8px;padding-bottom:6px;border-bottom:1px solid var(--line)}
+.attrblock h3 .meta{font-size:11px;color:var(--muted);font-weight:500}
+.barrow{display:grid;grid-template-columns:minmax(96px,150px) 1fr 132px;gap:10px;align-items:center;padding:3px 0}
+.barrow .lab{font-size:12.5px;overflow-wrap:anywhere}
+.bartrack{position:relative;height:16px;background:var(--navy-soft);border-radius:3px;overflow:hidden}
+.barfill{position:absolute;inset:0 auto 0 0;background:var(--ink);border-radius:3px}
+.barfill.hi{background:var(--good)}
+.barfill.lo{background:var(--red)}
+.barrow .fig{font-size:12px;text-align:right;font-family:var(--font-num);font-variant-numeric:tabular-nums;color:var(--muted)}
+.barrow .fig b{font-size:13px;color:var(--ink);font-weight:700}
+.barrow.thin{opacity:.6}
+.baseline{position:absolute;top:-2px;bottom:-2px;width:2px;background:var(--red);opacity:.85}
+.legend{font-size:11.5px;color:var(--muted);display:flex;gap:16px;flex-wrap:wrap;margin-bottom:14px}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+
+/* タグ */
+.tag{display:inline-block;font-size:11px;font-weight:700;border-radius:4px;padding:1px 7px;margin:1px 3px 1px 0;white-space:nowrap}
+.tag.up{background:var(--good-soft);color:var(--good)}
+.tag.down{background:var(--red-soft);color:var(--red)}
+.tag.flat{background:var(--navy-soft);color:var(--muted)}
+.tag.thin{background:var(--warn-soft);color:var(--warn)}
+
+/* ヒートマップ */
+.heat td.cell{text-align:center;font-family:var(--font-num);font-variant-numeric:tabular-nums;font-size:12px;min-width:68px}
+.heat td.cell small{display:block;font-size:9.5px;opacity:.65;font-family:var(--font-body)}
+.heat th.rowhead{background:var(--surface);text-align:left;font-size:12px;color:var(--ink);font-weight:500;position:sticky;left:0;max-width:170px;white-space:normal}
+
+/* 勝ちパターン */
+.pattern{border:1px solid var(--line);border-left:3px solid var(--good);border-radius:8px;padding:11px 14px;margin-bottom:9px;background:var(--surface)}
+.pattern.neg{border-left-color:var(--red)}
+.pattern .cond{font-size:13.5px;font-weight:700;margin-bottom:3px}
+.pattern .ev{font-size:12px;color:var(--muted)}
+.pattern .ev b{color:var(--ink);font-family:var(--font-num)}
+
+/* マッピング */
+.maprow{display:grid;grid-template-columns:150px 1fr;gap:10px;align-items:center;padding:5px 0;border-bottom:1px solid var(--line)}
+.maprow label{font-size:12.5px;font-weight:500}
+select,input[type=number],input[type=text]{font-family:inherit;font-size:13px;color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:6px 8px;max-width:100%}
+.collist{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:4px 14px;margin-top:8px}
+.collist label{display:flex;gap:7px;align-items:center;font-size:12.5px;padding:3px 0;overflow-wrap:anywhere}
+.collist input{accent-color:var(--red);flex:none}
+.collist .typ{font-size:10.5px;color:var(--muted);flex:none}
+
+/* ナレッジ出力 */
+textarea{width:100%;min-height:440px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;line-height:1.75;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:14px;resize:vertical}
+.caution{background:var(--red-soft);border:1px solid color-mix(in srgb,var(--red) 25%,transparent);border-radius:8px;padding:12px 14px;font-size:12.5px}
+.caution b{color:var(--red)}
+.empty{color:var(--muted);font-size:13px;padding:14px 0}
+@media (max-width:620px){
+  .barrow{grid-template-columns:minmax(78px,1fr) 1fr 108px}
+  .maprow{grid-template-columns:1fr}
+  h1{font-size:18px}
+  .privacy{margin-left:0}
+}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <div class="head-in">
+      <h1>circus <span class="mark">成約パターン</span>分析</h1>
+      <div class="sub">どんな属性が、どんな企業で内定まで行くのか</div>
+      <div class="privacy">ブラウザ内だけで集計。ファイルは外部に送信されません</div>
+    </div>
+    <nav class="tabs" role="tablist">
+      <button role="tab" data-tab="load" aria-selected="false">データ読み込み</button>
+      <button role="tab" data-tab="sum" aria-selected="true">サマリー</button>
+      <button role="tab" data-tab="attr" aria-selected="false">属性別の内定率</button>
+      <button role="tab" data-tab="comp" aria-selected="false">企業別</button>
+      <button role="tab" data-tab="cross" aria-selected="false">属性×企業</button>
+      <button role="tab" data-tab="pat" aria-selected="false">勝ちパターン</button>
+      <button role="tab" data-tab="know" aria-selected="false">ナレッジ出力</button>
+    </nav>
+  </div>
+</header>
+
+<main class="wrap">
+  <div id="banners"></div>
+
+  <section class="panel" id="p-load">
+    <div class="card">
+      <h2>1. circusからエクスポートした実績ファイルを読み込む</h2>
+      <p class="note">CSV（UTF-8 / Shift_JIS 自動判定）と Excel（.xlsx / .xls）に対応。1行＝1応募（1選考）のデータを想定しています。読み込みはすべてブラウザ内で完結し、どこにも送信されません。</p>
+      <div class="drop" id="drop">
+        <p>ここにファイルをドラッグ＆ドロップ</p>
+        <div class="note" style="margin-bottom:12px">または</div>
+        <div class="row" style="justify-content:center">
+          <button class="btn" id="pick">ファイルを選ぶ</button>
+          <button class="btn ghost" id="loadSample">サンプルデータで試す</button>
+          <input type="file" id="file" accept=".csv,.tsv,.txt,.xlsx,.xls" hidden>
+        </div>
+      </div>
+      <div id="fileinfo" class="note" style="margin-top:12px"></div>
+    </div>
+
+    <div class="card" id="mapcard">
+      <h2>2. 列の割り当て</h2>
+      <p class="note">列名から自動で推測しています。違っていればここで直してください。割り当てはこのブラウザに記憶され、同じ形式のファイルを次に読んだときは自動で復元されます。</p>
+      <div id="mapcore"></div>
+      <h3 style="font-size:13px;margin:18px 0 0">結果値の仕分け</h3>
+      <p class="note">選考結果の列に入っている値を、内定 / 不採用 / 辞退 / 選考中のどれとして数えるかです。内定率は「内定 ÷（内定＋不採用）」で計算し、辞退と選考中は母数から外します。</p>
+      <div id="resultmap"></div>
+      <h3 style="font-size:13px;margin:18px 0 0">分析に使う属性列</h3>
+      <p class="note">チェックした列を分析します。自由記述（メモ等）や件数が多すぎる列は自動で外しています。</p>
+      <div class="collist" id="attrlist"></div>
+    </div>
+  </section>
+
+  <section class="panel on" id="p-sum"></section>
+  <section class="panel" id="p-attr"></section>
+  <section class="panel" id="p-comp"></section>
+  <section class="panel" id="p-cross"></section>
+  <section class="panel" id="p-pat"></section>
+  <section class="panel" id="p-know"></section>
+</main>
+
+<script>
+"use strict";
+/* ============================================================
+   circus 成約パターン分析
+   - 読み込み・集計・描画はすべてブラウザ内で完結
+   - 構成: parse(読み込み) → map(列割当) → build(レコード化) → stats(集計) → render(描画)
+   ============================================================ */
+
+/* ---------- 小道具 ---------- */
+const $ = s => document.querySelector(s);
+const el = (t, a, kids) => {
+  const n = document.createElement(t);
+  if (a) for (const k in a) {
+    if (k === 'class') n.className = a[k];
+    else if (k === 'html') n.innerHTML = a[k];
+    else if (k === 'text') n.textContent = a[k];
+    else if (k.startsWith('on')) n.addEventListener(k.slice(2), a[k]);
+    else n.setAttribute(k, a[k]);
+  }
+  if (kids) for (const c of [].concat(kids)) if (c != null) n.append(c);
+  return n;
+};
+const pct = x => (x * 100).toFixed(x >= 0.995 ? 0 : 1).replace(/\.0$/, '');
+const sign = x => (x > 0 ? '+' : '') + x.toFixed(1);
+const esc = s => String(s).replace(/[<>&]/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;' }[c]));
+const uniq = a => [...new Set(a)];
+
+// Wilson score interval（小標本でも暴れない区間推定）
+function wilson(k, n, z = 1.96) {
+  if (!n) return [0, 1];
+  const p = k / n, d = 1 + z * z / n;
+  const c = p + z * z / (2 * n);
+  const m = z * Math.sqrt(p * (1 - p) / n + z * z / (4 * n * n));
+  return [Math.max(0, (c - m) / d), Math.min(1, (c + m) / d)];
+}
+
+/* ---------- CSV / Excel 読み込み ---------- */
+function decodeText(buf) {
+  const bytes = new Uint8Array(buf);
+  // BOM付きUTF-8
+  if (bytes[0] === 0xEF && bytes[1] === 0xBB && bytes[2] === 0xBF) {
+    return new TextDecoder('utf-8').decode(bytes.subarray(3));
+  }
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  } catch (e) {
+    try { return new TextDecoder('shift_jis').decode(bytes); }
+    catch (e2) { return new TextDecoder('utf-8').decode(bytes); }
+  }
+}
+
+function parseDelimited(text) {
+  const head = text.slice(0, 4000);
+  const tabs = (head.match(/\t/g) || []).length;
+  const commas = (head.match(/,/g) || []).length;
+  const D = tabs > commas ? '\t' : ',';
+  const rows = [];
+  let row = [], cell = '', q = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (q) {
+      if (ch === '"') { if (text[i + 1] === '"') { cell += '"'; i++; } else q = false; }
+      else cell += ch;
+    } else if (ch === '"') q = true;
+    else if (ch === D) { row.push(cell); cell = ''; }
+    else if (ch === '\r') { /* skip */ }
+    else if (ch === '\n') { row.push(cell); rows.push(row); row = []; cell = ''; }
+    else cell += ch;
+  }
+  if (cell !== '' || row.length) { row.push(cell); rows.push(row); }
+  return rows;
+}
+
+// 先頭にタイトル行等がある場合に備え、最も列が埋まっている行をヘッダーとみなす
+function toTable(matrix) {
+  const filled = r => r.filter(c => String(c ?? '').trim() !== '').length;
+  let hi = 0, best = 0;
+  for (let i = 0; i < Math.min(6, matrix.length); i++) {
+    const f = filled(matrix[i] || []);
+    if (f > best) { best = f; hi = i; }
+  }
+  const raw = (matrix[hi] || []).map((h, i) => String(h ?? '').trim() || ('列' + (i + 1)));
+  const seen = {}, headers = raw.map(h => {
+    seen[h] = (seen[h] || 0) + 1;
+    return seen[h] > 1 ? h + '_' + seen[h] : h;
+  });
+  const rows = [];
+  for (let i = hi + 1; i < matrix.length; i++) {
+    const r = matrix[i] || [];
+    if (!filled(r)) continue;
+    const o = {};
+    headers.forEach((h, j) => { o[h] = String(r[j] ?? '').trim(); });
+    rows.push(o);
+  }
+  return { headers, rows };
+}
+
+async function readFile(file) {
+  const buf = await file.arrayBuffer();
+  const name = (file.name || '').toLowerCase();
+  if (/\.(xlsx|xlsm|xls)$/.test(name)) {
+    if (!window.XLSX) throw new Error('Excel読み込み用ライブラリを読めませんでした。CSVで書き出して試してください。');
+    const wb = XLSX.read(buf, { type: 'array' });
+    let best = null;
+    for (const sn of wb.SheetNames) {
+      const m = XLSX.utils.sheet_to_json(wb.Sheets[sn], { header: 1, blankrows: false, raw: false, defval: '' });
+      if (!best || m.length > best.m.length) best = { sn, m };
+    }
+    if (!best) throw new Error('シートが見つかりませんでした。');
+    return { table: toTable(best.m), sheet: best.sn, sheets: wb.SheetNames };
+  }
+  return { table: toTable(parseDelimited(decodeText(buf))) };
+}
+
+/* ---------- 列の自動判定 ---------- */
+const SYN = {
+  company:   ['応募企業', '企業名', '求人企業', 'クライアント', '取引先', '会社名', '企業', '顧客名', '求人会社', 'company'],
+  result:    ['選考結果', '結果', 'ステータス', '進捗', '選考ステータス', '合否', '選考状況', 'status', 'result'],
+  age:       ['年齢', 'age'],
+  gender:    ['性別', 'gender'],
+  salary:    ['現年収', '現在年収', '年収', '現職年収', '前職年収', '給与'],
+  wish:      ['希望年収', '希望給与'],
+  cert:      ['保有資格', '資格', '免許', '宅建'],
+  changes:   ['転職回数', '経験社数', '社数'],
+  years:     ['経験年数', '実務経験', '業界経験年数', '経験'],
+  residence: ['居住地', '住所', '都道府県', 'エリア', '最寄り'],
+  industry:  ['業界', '経験業界', '前職業界', '現職業界'],
+  jobtype:   ['職種', '経験職種', '希望職種', 'ポジション', '求人職種'],
+  education: ['学歴', '最終学歴'],
+  employ:    ['就業状況', '在籍状況', '在職', '就業'],
+  ca:        ['担当CA', '担当者', '担当', 'キャリアアドバイザー', 'RA'],
+  fee:       ['紹介手数料', '手数料', 'フィー', '売上', '請求額', '報酬'],
+  date:      ['日', '日付', 'date', '年月']
+};
+const EXCLUDE_HINT = ['メモ', '備考', 'コメント', '特記', 'url', 'id', 'ID', '電話', 'メール', 'mail', '氏名', '名前', '候補者名', '求職者名', 'カナ', 'ふりがな', '生年月日'];
+
+const norm = s => String(s).toLowerCase().replace(/[\s_\-（）()[\]【】・]/g, '');
+function roleOf(header) {
+  const h = norm(header);
+  for (const role of ['company', 'result', 'age', 'gender', 'wish', 'salary', 'cert', 'changes', 'years', 'residence', 'industry', 'jobtype', 'education', 'employ', 'ca', 'fee']) {
+    for (const w of SYN[role]) if (h.includes(norm(w))) return role;
+  }
+  return null;
+}
+function looksExcluded(header) {
+  const h = norm(header);
+  return EXCLUDE_HINT.some(w => h.includes(norm(w)));
+}
+function isDateCol(header, vals) {
+  if (/日|date|年月/.test(header) && !/年数|日数/.test(header)) return true;
+  const hit = vals.filter(v => /^\d{4}[\/\-年]\d{1,2}([\/\-月]\d{1,2})?/.test(v)).length;
+  return vals.length > 0 && hit / vals.length > 0.6;
+}
+
+// 列の性格を見て「カテゴリ / 数値 / 複数値 / 除外」を決める
+function profileColumn(header, rows) {
+  const vals = rows.map(r => r[header]).filter(v => v !== '' && v != null);
+  const u = uniq(vals);
+  const role = roleOf(header);
+  const nums = vals.filter(v => /^-?[\d,.]+$/.test(v) && isFinite(Number(v.replace(/,/g, ''))));
+  const numeric = vals.length > 0 && nums.length / vals.length >= 0.8;
+  const avgLen = vals.length ? vals.reduce((s, v) => s + v.length, 0) / vals.length : 0;
+  let kind = 'category';
+  if (numeric) kind = 'number';
+  else if (role === 'cert' || /資格|免許|スキル/.test(header)) kind = 'multi';
+  let use = true;
+  if (!vals.length) use = false;
+  if (looksExcluded(header)) use = false;
+  if (isDateCol(header, vals)) { use = false; kind = 'date'; }
+  if (kind === 'number' && vals.length >= 15 && u.length / vals.length >= 0.9) use = false;  // 連番・ID・金額の実額など
+  if (kind !== 'number' && kind !== 'multi' && u.length > 25) use = false;
+  if (kind !== 'multi' && avgLen > 24) use = false;
+  if (u.length <= 1) use = false;
+  return { header, role, kind, use, unique: u.length, filled: vals.length, values: u };
+}
+
+/* ---------- 値の正規化（ビン分け） ---------- */
+function numOf(v) {
+  const n = Number(String(v).replace(/[,，\s円]/g, '').replace(/万$/, ''));
+  return isFinite(n) ? n : null;
+}
+function binsFor(header, vals) {
+  const h = norm(header);
+  const nums = vals.map(numOf).filter(n => n != null);
+  if (!nums.length) return null;
+  const max = Math.max(...nums);
+  if (/年齢|age/.test(h)) {
+    return { edges: [25, 30, 35, 40, 45, 50], label: (lo, hi) => hi == null ? '50歳〜' : (lo == null ? '〜24歳' : lo + '〜' + (hi - 1) + '歳') };
+  }
+  if (/年収|給与|収入|報酬|手数料|フィー|売上/.test(h)) {
+    const unit = max > 20000 ? 10000 : 1;           // 円表記なら万円に換算
+    const e = /手数料|フィー|売上|報酬/.test(h) ? [50, 80, 100, 130, 160] : [300, 400, 500, 600, 800];
+    return {
+      edges: e.map(x => x * unit),
+      label: (lo, hi) => {
+        const f = x => Math.round(x / unit);
+        return hi == null ? f(lo) + '万円〜' : (lo == null ? '〜' + (f(hi) - 1) + '万円' : f(lo) + '〜' + (f(hi) - 1) + '万円');
+      }
+    };
+  }
+  if (/転職回数|社数/.test(h)) {
+    return { edges: [1, 2, 3, 4], label: (lo, hi) => hi == null ? '4社以上' : (lo == null ? '0社' : lo + '社') };
+  }
+  if (/年数|経験/.test(h)) {
+    return { edges: [3, 6, 10], label: (lo, hi) => hi == null ? '10年〜' : (lo == null ? '〜2年' : lo + '〜' + (hi - 1) + '年') };
+  }
+  // 汎用：四分位でビン分け
+  const s = [...nums].sort((a, b) => a - b);
+  const q = p => s[Math.min(s.length - 1, Math.floor(s.length * p))];
+  const edges = uniq([q(.25), q(.5), q(.75)]).filter(x => x > s[0]);
+  if (!edges.length) return null;
+  return { edges, label: (lo, hi) => hi == null ? lo + '〜' : (lo == null ? '〜' + hi : lo + '〜' + hi) };
+}
+function applyBin(bin, v) {
+  const n = numOf(v);
+  if (n == null) return null;
+  const e = bin.edges;
+  for (let i = 0; i < e.length; i++) if (n < e[i]) return bin.label(i === 0 ? null : e[i - 1], e[i]);
+  return bin.label(e[e.length - 1], null);
+}
+// 区分の並び順（年齢・年収などは内定率順ではなく区分の順で見せる）
+function binOrder(bin) {
+  const e = bin.edges, out = [];
+  for (let i = 0; i < e.length; i++) out.push(bin.label(i === 0 ? null : e[i - 1], e[i]));
+  out.push(bin.label(e[e.length - 1], null));
+  return out;
+}
+function splitMulti(v) {
+  return String(v).split(/[、,，・\/／\s|｜]+/).map(s => s.trim()).filter(s => s && s.length < 20);
+}
+
+/* ---------- 結果値の仕分け ---------- */
+const CLASSES = { offer: '内定', won: '成約', reject: '不採用', decline: '辞退', open: '選考中' };
+function guessClass(v) {
+  const s = String(v);
+  if (/辞退|キャンセル|取下|取り下げ|連絡不通|フェード/.test(s)) return 'decline';
+  if (/成約|入社|承諾|決定|就業開始|オファー承諾/.test(s)) return 'won';
+  if (/不採用|見送り|お見送り|落選|不合格|NG|ng|失注|不通過/.test(s)) return 'reject';
+  if (/内定|オファー|合格|通過/.test(s)) return 'offer';
+  if (/選考中|進行|面接|書類|応募|エントリー|調整|提出|推薦|リード/.test(s)) return 'open';
+  return 'open';
+}
+
+/* ============================================================
+   状態
+   ============================================================ */
+const S = {
+  table: null,         // {headers, rows}
+  profiles: [],        // 列プロファイル
+  map: { company: '', result: '' },
+  attrOn: {},          // header -> bool
+  resultClass: {},     // 生の結果値 -> クラス
+  records: [],         // 集計用レコード
+  tab: 'sum',
+  sample: true,
+  minN: 5,
+  crossAttr: '',
+  patDir: 'high',
+  compSort: { key: 'rate', dir: -1 },
+  fileName: ''
+};
+
+/* ---------- サンプルデータ（架空・デモ用） ---------- */
+function sampleTable() {
+  let seed = 20260411;
+  const rnd = () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
+  const pick = a => a[Math.floor(rnd() * a.length)];
+  const companies = [
+    { n: '（サンプル）青葉ハウジング', type: '売買仲介', want: { age: [25, 34], cert: 1, exp: 1 }, base: .34 },
+    { n: '（サンプル）つばさ地所', type: '賃貸管理', want: { age: [22, 39], cert: 0, exp: 0 }, base: .46 },
+    { n: '（サンプル）港南不動産販売', type: '売買仲介', want: { age: [28, 42], cert: 1, exp: 1 }, base: .26 },
+    { n: '（サンプル）大和リアルエステート', type: 'デベロッパー', want: { age: [26, 35], cert: 1, exp: 1 }, base: .18 },
+    { n: '（サンプル）ホームネット管理', type: '賃貸管理', want: { age: [24, 46], cert: 0, exp: 0 }, base: .41 },
+    { n: '（サンプル）第一住建', type: '注文住宅', want: { age: [23, 36], cert: 0, exp: 1 }, base: .31 },
+    { n: '（サンプル）みなと土地建物', type: '投資用売買', want: { age: [27, 40], cert: 1, exp: 1 }, base: .22 },
+    { n: '（サンプル）さくらエステート', type: '賃貸仲介', want: { age: [22, 32], cert: 0, exp: 0 }, base: .52 }
+  ];
+  const areas = ['東京都', '東京都', '東京都', '神奈川県', '神奈川県', '埼玉県', '千葉県'];
+  const inds = ['不動産', '不動産', '不動産', '建設', '金融', '人材', '小売', 'IT'];
+  const jobs = ['売買仲介営業', '賃貸仲介営業', '賃貸管理', '用地仕入', '反響営業', '法人営業'];
+  const cas = ['鈴木', '高井', '藤島'];
+  const rows = [];
+  for (let i = 0; i < 260; i++) {
+    const c = pick(companies);
+    const age = 22 + Math.floor(rnd() * 28);
+    const cert = rnd() < .42;
+    const ind = pick(inds);
+    const exp = ind === '不動産' || rnd() < .25;
+    const salary = 280 + Math.floor(rnd() * 12) * 40;
+    const changes = Math.floor(rnd() * 5);
+    const gender = rnd() < .66 ? '男性' : '女性';
+    // 企業の求める条件に合うほど内定率が上がるよう作ったデモ用の擬似データ
+    let p = c.base;
+    if (age >= c.want.age[0] && age <= c.want.age[1]) p += .16; else p -= .12;
+    if (c.want.cert) p += cert ? .14 : -.13;
+    if (c.want.exp) p += exp ? .12 : -.10;
+    if (changes >= 4) p -= .09;
+    if (salary > 600) p -= .07;
+    p = Math.min(.9, Math.max(.03, p));
+    const r = rnd();
+    let res;
+    if (r < p * .72) res = '成約';
+    else if (r < p) res = '内定';
+    else if (r < p + .08) res = '辞退';
+    else if (r < p + .14) res = '選考中';
+    else res = pick(['不採用', 'お見送り', '不採用']);
+    rows.push({
+      '候補者ID': 'S' + (1000 + i),
+      '年齢': String(age),
+      '性別': gender,
+      '居住地': pick(areas),
+      '経験業界': ind,
+      '希望職種': pick(jobs),
+      '保有資格': [cert ? '宅建士' : '', rnd() < .2 ? '普通自動車免許' : '', rnd() < .12 ? '賃貸不動産経営管理士' : ''].filter(Boolean).join('、') || 'なし',
+      '不動産業界経験': exp ? 'あり' : 'なし',
+      '転職回数': String(changes),
+      '現年収': String(salary),
+      '応募企業': c.n,
+      '企業業態': c.type,
+      '選考結果': res,
+      '担当CA': pick(cas),
+      '応募日': '2026-' + String(1 + Math.floor(rnd() * 11)).padStart(2, '0') + '-' + String(1 + Math.floor(rnd() * 28)).padStart(2, '0')
+    });
+  }
+  return { headers: Object.keys(rows[0]), rows };
+}
+
+/* ============================================================
+   列割り当て → レコード化
+   ============================================================ */
+function mapSignature(headers) { return 'circusmap:' + headers.join('|').slice(0, 300); }
+
+function autoMap(keepSaved) {
+  const { headers, rows } = S.table;
+  S.profiles = headers.map(h => profileColumn(h, rows));
+  const byRole = r => S.profiles.find(p => p.role === r);
+  S.map.company = (byRole('company') || {}).header || '';
+  S.map.result = (byRole('result') || {}).header || '';
+  // 結果列が見つからないときは、結果らしい値を多く含む列を探す
+  if (!S.map.result) {
+    let best = null;
+    for (const p of S.profiles) {
+      if (p.kind === 'number' || p.unique > 15) continue;
+      const hit = p.values.filter(v => /内定|不採用|見送り|辞退|成約|選考|応募|落選/.test(v)).length;
+      if (hit >= 2 && (!best || hit > best.hit)) best = { h: p.header, hit };
+    }
+    if (best) S.map.result = best.h;
+  }
+  S.attrOn = {};
+  for (const p of S.profiles) {
+    S.attrOn[p.header] = p.use && p.header !== S.map.company && p.header !== S.map.result;
+  }
+  // 保存済みの割り当てを復元
+  if (keepSaved) {
+    try {
+      const saved = JSON.parse(localStorage.getItem(mapSignature(headers)) || 'null');
+      if (saved && saved.map) {
+        if (headers.includes(saved.map.company)) S.map.company = saved.map.company;
+        if (headers.includes(saved.map.result)) S.map.result = saved.map.result;
+        if (saved.attrOn) for (const h in saved.attrOn) if (headers.includes(h)) S.attrOn[h] = !!saved.attrOn[h];
+      }
+    } catch (e) { /* 壊れていれば無視 */ }
+  }
+  buildResultMap();
+}
+
+function buildResultMap() {
+  S.resultClass = {};
+  if (!S.map.result) return;
+  const vals = uniq(S.table.rows.map(r => r[S.map.result]).filter(v => v !== ''));
+  for (const v of vals) S.resultClass[v] = guessClass(v);
+  try {
+    const saved = JSON.parse(localStorage.getItem(mapSignature(S.table.headers)) || 'null');
+    if (saved && saved.resultClass) for (const v in saved.resultClass) if (v in S.resultClass) S.resultClass[v] = saved.resultClass[v];
+  } catch (e) { }
+}
+
+function saveMap() {
+  try {
+    localStorage.setItem(mapSignature(S.table.headers), JSON.stringify({ map: S.map, attrOn: S.attrOn, resultClass: S.resultClass }));
+  } catch (e) { }
+}
+
+// 1行を「企業 / 結果クラス / 属性値の集合」に変換
+function build() {
+  const { rows } = S.table;
+  const attrs = S.profiles.filter(p => S.attrOn[p.header] && p.header !== S.map.company && p.header !== S.map.result);
+  const bins = {};
+  S.valueOrder = {};
+  for (const p of attrs) if (p.kind === 'number') {
+    bins[p.header] = binsFor(p.header, rows.map(r => r[p.header]));
+    if (bins[p.header]) S.valueOrder[p.header] = binOrder(bins[p.header]);
+  }
+  S.attrCols = attrs.map(p => p.header);
+  S.records = rows.map(r => {
+    const a = {};
+    for (const p of attrs) {
+      const raw = r[p.header];
+      if (raw === '' || raw == null) continue;
+      if (p.kind === 'number') {
+        const b = bins[p.header] ? applyBin(bins[p.header], raw) : null;
+        if (b) a[p.header] = [b];
+      } else if (p.kind === 'multi') {
+        const parts = splitMulti(raw);
+        if (parts.length) a[p.header] = uniq(parts);
+      } else {
+        a[p.header] = [raw];
+      }
+    }
+    return {
+      company: S.map.company ? (r[S.map.company] || '（企業名なし）') : '（企業列未設定）',
+      cls: S.map.result ? (S.resultClass[r[S.map.result]] || 'open') : 'open',
+      raw: S.map.result ? r[S.map.result] : '',
+      a
+    };
+  });
+  // 不採用のデータが無い（成約実績だけ）ファイルでは内定率が出せないので構成比モードに切り替える
+  S.mode = S.records.filter(inDenom).length >= 5 ? 'rate' : 'mix';
+}
+
+/* ============================================================
+   集計
+   ============================================================ */
+const isOffer = c => c.cls === 'offer' || c.cls === 'won';
+const inDenom = c => isOffer(c) || c.cls === 'reject';   // 内定率の母数
+
+function rateOf(recs) {
+  const d = recs.filter(inDenom);
+  const k = d.filter(isOffer).length;
+  return { n: d.length, k, rate: d.length ? k / d.length : 0, ci: wilson(k, d.length) };
+}
+function overall() { return rateOf(S.records); }
+
+/* 成約実績のみのファイル向け：内定率ではなく「決まっている人の構成比」で見る */
+function mixAttr(header) {
+  const total = S.records.length || 1;
+  const vals = {};
+  for (const r of S.records) for (const v of (r.a[header] || [])) (vals[v] = vals[v] || []).push(r);
+  const order = (S.valueOrder || {})[header];
+  return Object.entries(vals).map(([v, recs]) => ({ value: v, count: recs.length, share: recs.length / total }))
+    .sort((a, b) => order ? order.indexOf(a.value) - order.indexOf(b.value) : b.count - a.count);
+}
+// 全体の構成比を100としたときの、その集団での出やすさ
+function mixIndex(recs, header, value) {
+  const inAll = S.records.filter(r => (r.a[header] || []).includes(value)).length / (S.records.length || 1);
+  const inHere = recs.filter(r => (r.a[header] || []).includes(value)).length / (recs.length || 1);
+  return inAll ? inHere / inAll * 100 : 0;
+}
+function mixCompanyTraits(recs, minN) {
+  const out = [];
+  for (const h of S.attrCols) {
+    const vals = {};
+    for (const r of recs) for (const v of (r.a[h] || [])) vals[v] = (vals[v] || 0) + 1;
+    for (const v in vals) {
+      if (vals[v] < minN) continue;
+      out.push({ header: h, value: v, count: vals[v], share: vals[v] / recs.length, index: mixIndex(recs, h, v) });
+    }
+  }
+  return out.sort((a, b) => b.index - a.index || b.count - a.count);
+}
+
+function attrStats(header) {
+  const vals = {};
+  for (const r of S.records) {
+    for (const v of (r.a[header] || [])) (vals[v] = vals[v] || []).push(r);
+  }
+  const base = overall();
+  const order = (S.valueOrder || {})[header];
+  return Object.entries(vals).map(([v, recs]) => {
+    const s = rateOf(recs);
+    return { value: v, ...s, lift: (s.rate - base.rate) * 100, all: recs.length };
+  }).filter(x => x.n > 0).sort((a, b) => order
+    ? order.indexOf(a.value) - order.indexOf(b.value)   // 年齢・年収などは区分の順
+    : (b.rate - a.rate || b.n - a.n));                  // それ以外は内定率の高い順
+}
+
+function companyStats() {
+  const by = {};
+  for (const r of S.records) (by[r.company] = by[r.company] || []).push(r);
+  const base = overall();
+  return Object.entries(by).map(([c, recs]) => {
+    const s = rateOf(recs);
+    return {
+      company: c, ...s, all: recs.length, lift: (s.rate - base.rate) * 100,
+      won: recs.filter(r => r.cls === 'won').length,
+      decline: recs.filter(r => r.cls === 'decline').length,
+      open: recs.filter(r => r.cls === 'open').length,
+      recs
+    };
+  }).sort((a, b) => b.n - a.n);
+}
+
+// 企業ごとに「その企業で特に内定率が高い属性」を上位から
+function companyTraits(recs, minN) {
+  const base = rateOf(recs);
+  const out = [];
+  for (const h of S.attrCols) {
+    const vals = {};
+    for (const r of recs) for (const v of (r.a[h] || [])) (vals[v] = vals[v] || []).push(r);
+    for (const v in vals) {
+      const s = rateOf(vals[v]);
+      if (s.n < minN) continue;
+      if (s.n === base.n) continue;         // 全員同じ値なら情報なし
+      out.push({ header: h, value: v, ...s, lift: (s.rate - base.rate) * 100 });
+    }
+  }
+  return out.sort((a, b) => b.ci[0] - a.ci[0]);
+}
+
+// 条件（1〜2属性、企業は任意）の組み合わせから内定率の高い/低いパターンを抽出
+function patterns(minN, dir) {
+  const base = overall();
+  const items = [];
+  for (const h of S.attrCols) {
+    const vals = {};
+    for (let i = 0; i < S.records.length; i++) {
+      for (const v of (S.records[i].a[h] || [])) (vals[v] = vals[v] || []).push(i);
+    }
+    for (const v in vals) if (vals[v].length >= minN) items.push({ header: h, value: v, set: new Set(vals[v]) });
+  }
+  const comps = {};
+  S.records.forEach((r, i) => (comps[r.company] = comps[r.company] || []).push(i));
+  const compItems = Object.entries(comps).filter(([, ix]) => ix.length >= minN)
+    .map(([c, ix]) => ({ header: '応募企業', value: c, set: new Set(ix), isComp: true }));
+
+  const out = [];
+  const push = (conds, idx) => {
+    const recs = idx.map(i => S.records[i]);
+    const s = rateOf(recs);
+    if (s.n < minN) return;
+    const better = dir === 'high' ? s.rate > base.rate : s.rate < base.rate;
+    if (!better) return;
+    out.push({ conds, ...s, lift: (s.rate - base.rate) * 100, score: dir === 'high' ? s.ci[0] : -s.ci[1] });
+  };
+  const inter = (a, b) => { const r = []; for (const i of a) if (b.has(i)) r.push(i); return r; };
+
+  const all = items.concat(compItems);
+  for (const it of all) push([it], [...it.set]);
+  for (let i = 0; i < all.length; i++) {
+    for (let j = i + 1; j < all.length; j++) {
+      if (all[i].header === all[j].header) continue;
+      const ix = inter(all[i].set, all[j].set);
+      if (ix.length < minN) continue;
+      push([all[i], all[j]], ix);
+    }
+  }
+  // 条件が少なく、効果が大きいものを優先
+  return out.sort((a, b) => b.score - a.score || Math.abs(b.lift) - Math.abs(a.lift)).slice(0, 24);
+}
+
+/* ============================================================
+   描画
+   ============================================================ */
+function banners() {
+  const box = $('#banners'); box.innerHTML = '';
+  if (S.sample) {
+    box.append(el('div', { class: 'banner sample' }, [
+      el('strong', { text: 'サンプルデータ（架空）を表示中' }),
+      el('span', { text: '使い勝手を確かめるためのダミーです。circusから書き出した実データを読み込むと置き換わります。' }),
+      el('button', { class: 'btn red', style: 'margin-left:auto', onclick: () => go('load') }, 'データを読み込む')
+    ]));
+  }
+  const miss = [];
+  if (!S.map.company) miss.push('応募企業の列');
+  if (!S.map.result && S.mode !== 'mix') miss.push('選考結果の列');
+  if (miss.length) {
+    box.append(el('div', { class: 'banner err' }, [
+      el('strong', { text: miss.join('と') + 'が決まっていません' }),
+      el('span', { text: '「データ読み込み」タブの列の割り当てで指定すると、集計できます。' })
+    ]));
+  }
+  if (S.records.length && S.mode === 'mix') {
+    box.append(el('div', { class: 'banner sample' }, [
+      el('strong', { text: '構成比モードで表示しています' }),
+      el('span', { text: (S.map.result ? '不採用のレコードが足りないため' : '選考結果の列が未設定のため') + '、内定率（内定÷応募）は計算できません。代わりに「決まった人がどんな属性で、どの企業に多いか」の構成比で分析しています。' + (S.map.result ? '不採用も含めて書き出せれば' : '「データ読み込み」タブで選考結果の列を指定するか、不採用を含むデータを読み込めば') + '、内定率と全体比が出せます。' })
+    ]));
+  }
+}
+
+function shareRow(label, count, total, index) {
+  const tag = index == null ? null
+    : el('span', { class: 'tag ' + (index >= 130 ? 'up' : index <= 75 ? 'down' : 'flat'), text: '指数 ' + Math.round(index) });
+  return el('div', { class: 'barrow' }, [
+    el('div', { class: 'lab', text: label }),
+    el('div', { class: 'bartrack' }, [el('div', { class: 'barfill', style: 'width:' + (count / (total || 1) * 100) + '%' })]),
+    el('div', { class: 'fig', html: '<b>' + count + '</b> 件 / ' + pct(count / (total || 1)) + '%' })
+  ]);
+}
+
+function renderSummaryMix(p) {
+  const total = S.records.length;
+  const comps = {};
+  for (const r of S.records) comps[r.company] = (comps[r.company] || 0) + 1;
+  const list = Object.entries(comps).sort((a, b) => b[1] - a[1]);
+  p.append(el('div', { class: 'tiles' }, [
+    tile('実績レコード', total, '件', true),
+    tile('決定先の企業数', list.length, '社'),
+    tile('1社あたり平均', (total / (list.length || 1)).toFixed(1), '件'),
+    tile('分析に使う属性', S.attrCols.length, '項目')
+  ]));
+  const c = el('div', { class: 'card' }, [
+    el('h2', { text: '企業別の実績件数' }),
+    el('p', { class: 'note', text: 'どの企業に何件決まっているかの内訳です。' })
+  ]);
+  for (const [name, n] of list.slice(0, 20)) c.append(shareRow(name, n, total));
+  p.append(c);
+  const q = el('div', { class: 'card' }, [
+    el('h2', { text: 'このデータで分かること・分からないこと' }),
+    el('ul', { style: 'margin:6px 0 0;padding-left:1.2em;font-size:12.5px;color:var(--muted)' }, [
+      el('li', { text: '分かること：決まった人の属性の構成比と、企業ごとの偏り（指数）。「この企業はこういう人で決まっている」という傾向。' }),
+      el('li', { text: '分からないこと：内定率。母数（応募したが決まらなかった人）がデータに無いためです。構成比が高い属性は「その属性の応募が多いだけ」の可能性があります。' }),
+      el('li', { text: '次の一手：circusから不採用・見送りを含む選考履歴を書き出して読み込ませると、内定率と全体比が出ます。' }),
+      el('li', { text: '分析に使っている属性列：' + (S.attrCols.join(' / ') || 'なし') })
+    ])
+  ]);
+  p.append(q);
+}
+
+function tile(k, v, u, accent) {
+  return el('div', { class: 'tile' + (accent ? ' accent' : '') }, [
+    el('div', { class: 'k', text: k }),
+    el('div', { class: 'v', html: esc(v) + (u ? '<span class="u">' + esc(u) + '</span>' : '') })
+  ]);
+}
+
+function renderSummary() {
+  const p = $('#p-sum'); p.innerHTML = '';
+  if (S.mode === 'mix') return renderSummaryMix(p);
+  const o = overall();
+  const cls = {};
+  for (const r of S.records) cls[r.cls] = (cls[r.cls] || 0) + 1;
+  const comps = companyStats();
+
+  p.append(el('div', { class: 'tiles' }, [
+    tile('読み込んだ選考レコード', S.records.length, '件'),
+    tile('内定率（内定＋成約 ÷ 母数）', pct(o.rate), '%', true),
+    tile('内定率の母数（内定＋不採用）', o.n, '件'),
+    tile('内定・成約', (cls.offer || 0) + (cls.won || 0), '件'),
+    tile('うち成約', cls.won || 0, '件'),
+    tile('応募先企業', comps.length, '社')
+  ]));
+
+  // 結果の内訳
+  const card = el('div', { class: 'card' }, [
+    el('h2', { text: '結果の内訳' }),
+    el('p', { class: 'note', text: '辞退と選考中は内定率の母数から外しています。仕分けが実態と違う場合は「データ読み込み」タブで直してください。' })
+  ]);
+  const total = S.records.length || 1;
+  for (const k of ['won', 'offer', 'reject', 'decline', 'open']) {
+    const n = cls[k] || 0;
+    card.append(el('div', { class: 'barrow' }, [
+      el('div', { class: 'lab', text: CLASSES[k] }),
+      el('div', { class: 'bartrack' }, [el('div', { class: 'barfill' + (k === 'won' || k === 'offer' ? ' hi' : k === 'reject' ? ' lo' : ''), style: 'width:' + (n / total * 100) + '%' })]),
+      el('div', { class: 'fig', html: '<b>' + n + '</b> 件 / ' + pct(n / total) + '%' })
+    ]));
+  }
+  p.append(card);
+
+  // 企業別の内定率（上位）
+  const top = comps.filter(c => c.n >= S.minN).slice(0, 12);
+  const c2 = el('div', { class: 'card' }, [
+    el('h2', { text: '応募が多い企業の内定率' }),
+    el('p', { class: 'note', text: '母数' + S.minN + '件以上の企業。赤い縦線は全体の内定率 ' + pct(o.rate) + '% です。' })
+  ]);
+  if (!top.length) c2.append(el('div', { class: 'empty', text: '母数' + S.minN + '件以上の企業がまだありません。「勝ちパターン」タブの最小件数を下げるか、データを追加してください。' }));
+  for (const c of [...top].sort((a, b) => b.rate - a.rate)) {
+    c2.append(barRow(c.company, c, o.rate));
+  }
+  p.append(c2);
+
+  // データ品質
+  const q = el('div', { class: 'card' }, [el('h2', { text: 'このデータで分かること・分からないこと' })]);
+  const notes = [];
+  notes.push('分析に使っている属性列：' + (S.attrCols.length ? S.attrCols.join(' / ') : 'なし（列の割り当てで選んでください）'));
+  if (o.n < 30) notes.push('母数が' + o.n + '件と少なめです。割合の上下は偶然でも動きます。件数（n）と信頼区間を必ず併せて見てください。');
+  if ((cls.open || 0) / total > .4) notes.push('選考中が' + pct((cls.open || 0) / total) + '%あります。結果が出そろうほど精度が上がります。');
+  if (!S.records.some(r => Object.keys(r.a).length)) notes.push('属性列が1つも有効になっていません。自由記述や日付は自動で外しているため、使いたい列はチェックを入れ直してください。');
+  const ul = el('ul', { style: 'margin:6px 0 0;padding-left:1.2em;font-size:12.5px;color:var(--muted)' });
+  for (const n of notes) ul.append(el('li', { text: n }));
+  q.append(ul);
+  p.append(q);
+}
+
+function barRow(label, s, baseRate) {
+  const thin = s.n < S.minN;
+  const kind = s.rate > baseRate + .05 ? ' hi' : s.rate < baseRate - .05 ? ' lo' : '';
+  const track = el('div', { class: 'bartrack' }, [
+    el('div', { class: 'barfill' + kind, style: 'width:' + (s.rate * 100) + '%' }),
+    el('div', { class: 'baseline', style: 'left:' + (baseRate * 100) + '%' })
+  ]);
+  return el('div', { class: 'barrow' + (thin ? ' thin' : ''), title: '95%信頼区間 ' + pct(s.ci[0]) + '〜' + pct(s.ci[1]) + '%' }, [
+    el('div', { class: 'lab', text: label }),
+    track,
+    el('div', { class: 'fig', html: '<b>' + pct(s.rate) + '%</b> <span>(' + s.k + '/' + s.n + ')</span>' })
+  ]);
+}
+
+function renderAttrs() {
+  const p = $('#p-attr'); p.innerHTML = '';
+  if (S.mode === 'mix') return renderAttrsMix(p);
+  const o = overall();
+  p.append(el('div', { class: 'card' }, [
+    el('h2', { text: '属性ごとの内定率' }),
+    el('p', { class: 'note', text: '内定率＝（内定＋成約）÷（内定＋成約＋不採用）。赤い縦線は全体の ' + pct(o.rate) + '%。棒の横の括弧は（内定数／母数）です。年齢・年収のような数値の区分は区分の順、それ以外は内定率の高い順に並べています。件数が' + S.minN + '件未満の行は薄く表示しています（偶然の振れが大きいため参考値）。' }),
+    el('div', { class: 'legend' }, [
+      el('span', { html: '<i style="background:var(--good)"></i>全体より高い' }),
+      el('span', { html: '<i style="background:var(--red)"></i>全体より低い' }),
+      el('span', { html: '<i style="background:var(--ink)"></i>ほぼ同じ' }),
+      el('span', { html: '<i style="background:var(--red);width:2px;height:12px"></i>全体の内定率' })
+    ])
+  ]));
+  if (!S.attrCols.length) { p.append(el('div', { class: 'card empty', text: '属性列が選ばれていません。「データ読み込み」タブで分析に使う列にチェックを入れてください。' })); return; }
+
+  const card = el('div', { class: 'card' });
+  for (const h of S.attrCols) {
+    const stats = attrStats(h);
+    if (!stats.length) continue;
+    const strong = [...stats].filter(s => s.n >= S.minN).sort((a, b) => b.rate - a.rate);
+    const spread = strong.length > 1 ? (strong[0].rate - strong[strong.length - 1].rate) * 100 : 0;
+    const block = el('div', { class: 'attrblock' }, [
+      el('h3', {}, [
+        document.createTextNode(h),
+        el('span', { class: 'meta', text: stats.length + '区分' + (spread ? '・最大差 ' + spread.toFixed(0) + 'pt' : '') })
+      ])
+    ]);
+    for (const s of stats) block.append(barRow(s.value, s, o.rate));
+    card.append(block);
+  }
+  p.append(card);
+}
+
+function renderAttrsMix(p) {
+  const total = S.records.length;
+  p.append(el('div', { class: 'card' }, [
+    el('h2', { text: '決まった人の属性構成' }),
+    el('p', { class: 'note', text: '実績' + total + '件が、属性ごとにどう分かれているかです。内定率ではなく構成比なので、「多い＝受かりやすい」とは限りません（そもそも応募が多いだけ、ということがあります）。' })
+  ]));
+  if (!S.attrCols.length) { p.append(el('div', { class: 'card empty', text: '属性列が選ばれていません。「データ読み込み」タブで分析に使う列にチェックを入れてください。' })); return; }
+  const card = el('div', { class: 'card' });
+  for (const h of S.attrCols) {
+    const stats = mixAttr(h);
+    if (!stats.length) continue;
+    const block = el('div', { class: 'attrblock' }, [
+      el('h3', {}, [document.createTextNode(h), el('span', { class: 'meta', text: stats.length + '区分' })])
+    ]);
+    for (const s of stats) block.append(shareRow(s.value, s.count, total));
+    card.append(block);
+  }
+  p.append(card);
+}
+
+function renderCompanies() {
+  const p = $('#p-comp'); p.innerHTML = '';
+  if (S.mode === 'mix') return renderCompaniesMix(p);
+  const o = overall();
+  const comps = companyStats();
+  const card = el('div', { class: 'card' }, [
+    el('h2', { text: '企業別の内定率と、その企業で決まりやすい属性' }),
+    el('p', { class: 'note', text: '「決まりやすい属性」は、その企業の中で内定率が高い属性を信頼区間の下限順に並べたものです。母数' + S.minN + '件未満の企業はグレーのタグで表示します。見出しをクリックすると並べ替えできます。' })
+  ]);
+  const cols = [
+    { k: 'company', t: '企業', n: false },
+    { k: 'all', t: '全レコード', n: true },
+    { k: 'n', t: '母数', n: true },
+    { k: 'k', t: '内定', n: true },
+    { k: 'won', t: '成約', n: true },
+    { k: 'rate', t: '内定率', n: true },
+    { k: 'lift', t: '全体比', n: true },
+    { k: 'traits', t: '決まりやすい属性', n: false }
+  ];
+  const thead = el('tr');
+  for (const c of cols) {
+    thead.append(el('th', {
+      class: (c.n ? 'n ' : '') + (c.k !== 'traits' ? 'sortable' : ''),
+      text: c.t + (S.compSort.key === c.k ? (S.compSort.dir < 0 ? ' ▼' : ' ▲') : ''),
+      onclick: c.k === 'traits' ? null : () => {
+        S.compSort = { key: c.k, dir: S.compSort.key === c.k ? -S.compSort.dir : -1 };
+        renderCompanies();
+      }
+    }));
+  }
+  const sorted = [...comps].sort((a, b) => {
+    const k = S.compSort.key, d = S.compSort.dir;
+    if (k === 'company') return a.company.localeCompare(b.company, 'ja') * -d;
+    return (a[k] - b[k]) * d;
+  });
+  const tb = el('tbody');
+  for (const c of sorted) {
+    const traits = companyTraits(c.recs, Math.max(2, Math.round(S.minN / 2))).filter(t => t.lift > 8).slice(0, 3);
+    const tcell = el('td');
+    if (!traits.length) tcell.append(el('span', { class: 'tag flat', text: '判定できる件数なし' }));
+    for (const t of traits) {
+      tcell.append(el('span', { class: 'tag ' + (t.n < S.minN ? 'thin' : 'up'), text: t.value + ' ' + pct(t.rate) + '%(' + t.k + '/' + t.n + ')' }));
+    }
+    tb.append(el('tr', {}, [
+      el('td', { text: c.company }),
+      el('td', { class: 'n', text: c.all }),
+      el('td', { class: 'n', text: c.n }),
+      el('td', { class: 'n', text: c.k }),
+      el('td', { class: 'n', text: c.won }),
+      el('td', { class: 'n', html: c.n ? '<b>' + pct(c.rate) + '%</b>' : '—' }),
+      el('td', { class: 'n', html: c.n >= S.minN ? '<span class="tag ' + (c.lift > 5 ? 'up' : c.lift < -5 ? 'down' : 'flat') + '">' + sign(c.lift) + 'pt</span>' : '<span class="tag thin">n小</span>' }),
+      tcell
+    ]));
+  }
+  card.append(el('div', { class: 'tablebox' }, [el('table', {}, [el('thead', {}, [thead]), tb])]));
+  p.append(card);
+}
+
+function renderCompaniesMix(p) {
+  const total = S.records.length;
+  const by = {};
+  for (const r of S.records) (by[r.company] = by[r.company] || []).push(r);
+  const card = el('div', { class: 'card' }, [
+    el('h2', { text: '企業別：どんな人で決まっているか' }),
+    el('p', { class: 'note', text: '指数は「全体の構成比を100としたときの、その企業での出やすさ」です。指数150なら、その企業の決定者にはその属性が全体の1.5倍の割合で含まれているという意味になります。' })
+  ]);
+  const tb = el('tbody');
+  for (const [name, recs] of Object.entries(by).sort((a, b) => b[1].length - a[1].length)) {
+    const traits = mixCompanyTraits(recs, Math.max(2, Math.round(S.minN / 2))).filter(t => t.index >= 130).slice(0, 4);
+    const tc = el('td');
+    if (!traits.length) tc.append(el('span', { class: 'tag flat', text: '目立つ偏りなし' }));
+    for (const t of traits) tc.append(el('span', { class: 'tag up', text: t.value + ' ' + t.count + '件・指数' + Math.round(t.index) }));
+    tb.append(el('tr', {}, [
+      el('td', { text: name }),
+      el('td', { class: 'n', text: recs.length }),
+      el('td', { class: 'n', text: pct(recs.length / total) + '%' }),
+      tc
+    ]));
+  }
+  card.append(el('div', { class: 'tablebox' }, [el('table', {}, [
+    el('thead', {}, [el('tr', {}, [el('th', { text: '企業' }), el('th', { class: 'n', text: '件数' }), el('th', { class: 'n', text: '構成比' }), el('th', { text: '多い属性（全体比で見て）' })])]),
+    tb
+  ])]));
+  p.append(card);
+}
+
+function renderCross() {
+  const p = $('#p-cross'); p.innerHTML = '';
+  if (!S.attrCols.length) { p.append(el('div', { class: 'card empty', text: '属性列が選ばれていません。' })); return; }
+  if (!S.crossAttr || !S.attrCols.includes(S.crossAttr)) S.crossAttr = S.attrCols[0];
+  const o = overall();
+  const sel = el('select', { onchange: e => { S.crossAttr = e.target.value; renderCross(); } },
+    S.attrCols.map(h => el('option', { value: h, text: h, ...(h === S.crossAttr ? { selected: 'selected' } : {}) })));
+  if (S.mode === 'mix') return renderCrossMix(p, sel);
+  const card = el('div', { class: 'card' }, [
+    el('h2', { text: '企業 × 属性のクロス表' }),
+    el('p', { class: 'note', text: 'セルは内定率と（内定数／母数）。色が濃い緑ほど全体平均（' + pct(o.rate) + '%）より高く、赤いほど低いという意味です。母数2件未満は「—」。' }),
+    el('div', { class: 'row', style: 'margin-bottom:12px' }, [el('span', { class: 'note', text: '属性：' }), sel])
+  ]);
+
+  const comps = companyStats().filter(c => c.n >= 2).slice(0, 16);
+  const vals = attrStats(S.crossAttr).filter(v => v.n >= 2).slice(0, 10).map(v => v.value);
+  if (!comps.length || !vals.length) { card.append(el('div', { class: 'empty', text: 'クロス集計できる件数がありません。' })); p.append(card); return; }
+
+  const head = el('tr', {}, [el('th', { class: 'rowhead', text: '企業 ＼ ' + S.crossAttr })]);
+  for (const v of vals) head.append(el('th', { class: 'n', text: v }));
+  head.append(el('th', { class: 'n', text: '企業全体' }));
+
+  const tb = el('tbody');
+  for (const c of comps) {
+    const tr = el('tr', {}, [el('th', { class: 'rowhead', text: c.company })]);
+    for (const v of vals) {
+      const recs = c.recs.filter(r => (r.a[S.crossAttr] || []).includes(v));
+      const s = rateOf(recs);
+      if (s.n < 2) { tr.append(el('td', { class: 'cell', style: 'color:var(--muted)', text: '—' })); continue; }
+      const d = s.rate - o.rate;
+      const a = Math.min(.8, Math.abs(d) * 1.9 + .12);
+      const bg = d >= 0 ? 'color-mix(in srgb,var(--good) ' + Math.round(a * 100) + '%,transparent)'
+                        : 'color-mix(in srgb,var(--red) ' + Math.round(a * 100) + '%,transparent)';
+      tr.append(el('td', { class: 'cell', style: 'background:' + bg, html: '<b>' + pct(s.rate) + '%</b><small>' + s.k + '/' + s.n + '</small>' }));
+    }
+    tr.append(el('td', { class: 'cell', html: '<b>' + pct(c.rate) + '%</b><small>' + c.k + '/' + c.n + '</small>' }));
+    tb.append(tr);
+  }
+  const tr = el('tr', {}, [el('th', { class: 'rowhead', text: '全企業' })]);
+  for (const v of vals) {
+    const s = rateOf(S.records.filter(r => (r.a[S.crossAttr] || []).includes(v)));
+    tr.append(el('td', { class: 'cell', html: s.n ? '<b>' + pct(s.rate) + '%</b><small>' + s.k + '/' + s.n + '</small>' : '—' }));
+  }
+  tr.append(el('td', { class: 'cell', html: '<b>' + pct(o.rate) + '%</b><small>' + o.k + '/' + o.n + '</small>' }));
+  tb.append(tr);
+
+  card.append(el('div', { class: 'tablebox' }, [el('table', { class: 'heat' }, [el('thead', {}, [head]), tb])]));
+  p.append(card);
+}
+
+function renderCrossMix(p, sel) {
+  const total = S.records.length;
+  const card = el('div', { class: 'card' }, [
+    el('h2', { text: '企業 × 属性のクロス表（構成比）' }),
+    el('p', { class: 'note', text: 'セルは件数と、その企業の中での構成比。色は指数（全体の構成比＝100）で、緑が濃いほどその企業に偏って多い属性です。' }),
+    el('div', { class: 'row', style: 'margin-bottom:12px' }, [el('span', { class: 'note', text: '属性：' }), sel])
+  ]);
+  const by = {};
+  for (const r of S.records) (by[r.company] = by[r.company] || []).push(r);
+  const comps = Object.entries(by).sort((a, b) => b[1].length - a[1].length).slice(0, 16);
+  const vals = mixAttr(S.crossAttr).slice(0, 10).map(v => v.value);
+  if (!comps.length || !vals.length) { card.append(el('div', { class: 'empty', text: 'クロス集計できる件数がありません。' })); p.append(card); return; }
+  const head = el('tr', {}, [el('th', { class: 'rowhead', text: '企業 ＼ ' + S.crossAttr })]);
+  for (const v of vals) head.append(el('th', { class: 'n', text: v }));
+  head.append(el('th', { class: 'n', text: '合計' }));
+  const tb = el('tbody');
+  for (const [name, recs] of comps) {
+    const tr = el('tr', {}, [el('th', { class: 'rowhead', text: name })]);
+    for (const v of vals) {
+      const n = recs.filter(r => (r.a[S.crossAttr] || []).includes(v)).length;
+      if (!n) { tr.append(el('td', { class: 'cell', style: 'color:var(--muted)', text: '—' })); continue; }
+      const idx = mixIndex(recs, S.crossAttr, v);
+      const d = Math.max(-1, Math.min(1, (idx - 100) / 120));
+      const a = Math.min(.8, Math.abs(d) * .8 + .1);
+      const bg = d >= 0 ? 'color-mix(in srgb,var(--good) ' + Math.round(a * 100) + '%,transparent)'
+                        : 'color-mix(in srgb,var(--red) ' + Math.round(a * 100) + '%,transparent)';
+      tr.append(el('td', { class: 'cell', style: 'background:' + bg, html: '<b>' + n + '件</b><small>' + pct(n / recs.length) + '% / 指数' + Math.round(idx) + '</small>' }));
+    }
+    tr.append(el('td', { class: 'cell', html: '<b>' + recs.length + '件</b><small>' + pct(recs.length / total) + '%</small>' }));
+    tb.append(tr);
+  }
+  const tr = el('tr', {}, [el('th', { class: 'rowhead', text: '全体' })]);
+  for (const v of vals) {
+    const n = S.records.filter(r => (r.a[S.crossAttr] || []).includes(v)).length;
+    tr.append(el('td', { class: 'cell', html: '<b>' + n + '件</b><small>' + pct(n / total) + '%</small>' }));
+  }
+  tr.append(el('td', { class: 'cell', html: '<b>' + total + '件</b>' }));
+  tb.append(tr);
+  card.append(el('div', { class: 'tablebox' }, [el('table', { class: 'heat' }, [el('thead', {}, [head]), tb])]));
+  p.append(card);
+}
+
+function condText(conds) {
+  return conds.map(c => c.isComp ? c.value : c.header + '：' + c.value).join(' × ');
+}
+
+// 構成比モード：よく決まっている属性の組み合わせを件数順に
+function mixPatterns(minN) {
+  const items = [];
+  for (const h of S.attrCols) {
+    const vals = {};
+    S.records.forEach((r, i) => { for (const v of (r.a[h] || [])) (vals[v] = vals[v] || []).push(i); });
+    for (const v in vals) if (vals[v].length >= minN) items.push({ header: h, value: v, set: new Set(vals[v]) });
+  }
+  const comps = {};
+  S.records.forEach((r, i) => (comps[r.company] = comps[r.company] || []).push(i));
+  for (const [c, ix] of Object.entries(comps)) if (ix.length >= minN) items.push({ header: '決定企業', value: c, set: new Set(ix), isComp: true });
+  const out = [];
+  for (let i = 0; i < items.length; i++) {
+    for (let j = i + 1; j < items.length; j++) {
+      if (items[i].header === items[j].header) continue;
+      let n = 0; for (const x of items[i].set) if (items[j].set.has(x)) n++;
+      if (n < minN) continue;
+      const expect = items[i].set.size * items[j].set.size / (S.records.length || 1);
+      out.push({ conds: [items[i], items[j]], count: n, index: expect ? n / expect * 100 : 0 });
+    }
+  }
+  return out.sort((a, b) => b.count - a.count || b.index - a.index).slice(0, 20);
+}
+
+function renderPatternsMix(p) {
+  p.append(el('div', { class: 'card' }, [
+    el('h2', { text: 'よく決まっている組み合わせ' }),
+    el('p', { class: 'note', text: '属性2つ（決定企業を含めてもよい）の組み合わせを、実績の多い順に並べています。指数は「それぞれの出現率から予想される件数」に対する実績の比で、100を超えるほど一緒に出やすい組み合わせです。' }),
+    el('div', { class: 'row' }, [
+      el('span', { class: 'note', text: '最小件数' }),
+      el('input', { type: 'number', min: '2', max: '50', value: String(S.minN), style: 'width:72px', onchange: e => { S.minN = Math.max(2, Number(e.target.value) || 5); renderAll(); } })
+    ])
+  ]));
+  const list = mixPatterns(S.minN);
+  const box = el('div', { class: 'card' });
+  if (!list.length) box.append(el('div', { class: 'empty', text: '最小件数' + S.minN + '件を満たす組み合わせがありません。最小件数を下げてください。' }));
+  for (const x of list) {
+    box.append(el('div', { class: 'pattern' }, [
+      el('div', { class: 'cond', text: condText(x.conds) }),
+      el('div', { class: 'ev', html: '<b>' + x.count + '</b>件　同時に出やすさ指数 <b>' + Math.round(x.index) + '</b>' })
+    ]));
+  }
+  p.append(box);
+  p.append(el('div', { class: 'card caution' }, [
+    el('b', { text: '読み方の注意：' }),
+    document.createTextNode('件数が多い＝受かりやすい、ではありません。そもそも紹介している人数が多いだけ、という可能性があります。不採用を含むデータを読み込めば内定率で比較できます。')
+  ]));
+}
+
+function renderPatterns() {
+  const p = $('#p-pat'); p.innerHTML = '';
+  if (S.mode === 'mix') return renderPatternsMix(p);
+  const o = overall();
+  const ctrl = el('div', { class: 'card' }, [
+    el('h2', { text: S.patDir === 'high' ? '内定が出やすい条件の組み合わせ' : '内定が出にくい条件の組み合わせ' }),
+    el('p', { class: 'note', text: '属性1〜2個（応募企業を含めてもよい）の組み合わせを総当たりで集計し、95%信頼区間の下限が高い順に並べています。件数が少ない組み合わせほど下限が下がるので、まぐれ当たりが上位に来にくくなっています。' }),
+    el('div', { class: 'row' }, [
+      el('span', { class: 'note', text: '最小件数（母数）' }),
+      el('input', { type: 'number', min: '2', max: '50', value: String(S.minN), style: 'width:72px', onchange: e => { S.minN = Math.max(2, Number(e.target.value) || 5); renderAll(); } }),
+      el('button', { class: 'btn ghost', onclick: () => { S.patDir = S.patDir === 'high' ? 'low' : 'high'; renderPatterns(); } }, S.patDir === 'high' ? '出にくい条件を見る' : '出やすい条件を見る')
+    ])
+  ]);
+  p.append(ctrl);
+
+  const list = patterns(S.minN, S.patDir);
+  const box = el('div', { class: 'card' });
+  if (!list.length) box.append(el('div', { class: 'empty', text: '最小件数' + S.minN + '件を満たす組み合わせがありません。最小件数を下げるか、データを増やしてください。' }));
+  for (const x of list) {
+    box.append(el('div', { class: 'pattern' + (S.patDir === 'low' ? ' neg' : '') }, [
+      el('div', { class: 'cond', text: condText(x.conds) }),
+      el('div', {
+        class: 'ev',
+        html: '内定率 <b>' + pct(x.rate) + '%</b>（' + x.k + '/' + x.n + '件）　全体比 <b>' + sign(x.lift) + 'pt</b>　95%信頼区間 <b>' + pct(x.ci[0]) + '〜' + pct(x.ci[1]) + '%</b>'
+      })
+    ]));
+  }
+  p.append(box);
+  p.append(el('div', { class: 'card caution' }, [
+    el('b', { text: '読み方の注意：' }),
+    document.createTextNode('ここに出るのは相関であって因果ではありません。「この属性だから受かる」ではなく「この条件の人を、この企業に出すと決まっている」という実績の記録です。件数が小さい組み合わせは、次の1件で順位が入れ替わります。')
+  ]));
+}
+
+function renderKnowledge() {
+  const p = $('#p-know'); p.innerHTML = '';
+  const md = buildMarkdown();
+  const ta = el('textarea', { id: 'mdout', spellcheck: 'false' });
+  ta.value = md;
+  const card = el('div', { class: 'card' }, [
+    el('h2', { text: '社内ナレッジ用のまとめ（Markdown）' }),
+    el('p', { class: 'note', text: '上のタブの集計結果を文章にしたものです。コピーしてNotionやスプレッドシート、議事録に貼り付けてください。数字はいま読み込んでいるデータから自動計算しています。' }),
+    el('div', { class: 'row', style: 'margin-bottom:12px' }, [
+      el('button', {
+        class: 'btn', onclick: async (e) => {
+          try { await navigator.clipboard.writeText($('#mdout').value); e.target.textContent = 'コピーしました'; setTimeout(() => e.target.textContent = 'Markdownをコピー', 1800); }
+          catch (err) { e.target.textContent = 'コピーできませんでした。手動で選択してください'; }
+        }
+      }, 'Markdownをコピー'),
+      el('span', { class: 'note', text: S.sample ? '※いまはサンプルデータ（架空）の内容です' : '' })
+    ]),
+    ta
+  ]);
+  p.append(card);
+}
+
+function buildMarkdown() {
+  if (S.mode === 'mix') return buildMarkdownMix();
+  const o = overall();
+  const L = [];
+  const today = new Date().toISOString().slice(0, 10);
+  L.push('# circus 成約パターン分析メモ');
+  L.push('');
+  L.push('- 作成日: ' + today);
+  L.push('- データ: ' + (S.sample ? 'サンプルデータ（架空・デモ用）' : (S.fileName || '読み込みファイル')) + ' / ' + S.records.length + 'レコード');
+  L.push('- 内定率の定義: （内定＋成約）÷（内定＋成約＋不採用）。辞退・選考中は母数から除外');
+  L.push('- 全体の内定率: **' + pct(o.rate) + '%**（' + o.k + '/' + o.n + '件）');
+  L.push('');
+  L.push('## 1. 属性別の効きどころ');
+  L.push('');
+  if (!S.attrCols.length) L.push('属性列が未設定です。');
+  for (const h of S.attrCols) {
+    const stats = attrStats(h).filter(s => s.n >= S.minN);
+    if (stats.length < 2) continue;
+    const byRate = [...stats].sort((a, b) => b.rate - a.rate);
+    const hi = byRate[0], lo = byRate[byRate.length - 1];
+    const diff = (hi.rate - lo.rate) * 100;
+    L.push('### ' + h + '（最大差 ' + diff.toFixed(0) + 'pt）');
+    L.push('');
+    L.push('| 区分 | 内定率 | 内定/母数 | 全体比 |');
+    L.push('|---|---:|---:|---:|');
+    for (const s of stats) L.push('| ' + s.value + ' | ' + pct(s.rate) + '% | ' + s.k + '/' + s.n + ' | ' + sign(s.lift) + 'pt |');
+    L.push('');
+    if (diff >= 15) L.push('→ ' + hi.value + ' は ' + lo.value + ' より ' + diff.toFixed(0) + 'pt 高い。求人を選ぶ際の優先条件として使える。');
+    else L.push('→ 区分間の差は ' + diff.toFixed(0) + 'pt で小さい。この属性だけで判断材料にはしにくい。');
+    L.push('');
+  }
+  L.push('## 2. 企業別の傾向');
+  L.push('');
+  const comps = companyStats().filter(c => c.n >= S.minN);
+  if (!comps.length) L.push('母数' + S.minN + '件以上の企業がありません。');
+  else {
+    L.push('| 企業 | 内定率 | 内定/母数 | 全体比 | 決まりやすい属性 |');
+    L.push('|---|---:|---:|---:|---|');
+    for (const c of [...comps].sort((a, b) => b.rate - a.rate)) {
+      const t = companyTraits(c.recs, Math.max(2, Math.round(S.minN / 2))).filter(x => x.lift > 8).slice(0, 3)
+        .map(x => x.value + '(' + pct(x.rate) + '%, ' + x.k + '/' + x.n + ')').join('、') || '—';
+      L.push('| ' + c.company + ' | ' + pct(c.rate) + '% | ' + c.k + '/' + c.n + ' | ' + sign(c.lift) + 'pt | ' + t + ' |');
+    }
+    L.push('');
+    const best = [...comps].sort((a, b) => b.ci[0] - a.ci[0])[0];
+    const worst = [...comps].sort((a, b) => a.ci[1] - b.ci[1])[0];
+    if (best) L.push('- 決まりやすい企業: **' + best.company + '**（' + pct(best.rate) + '%, ' + best.k + '/' + best.n + '件）');
+    if (worst && worst.company !== (best || {}).company) L.push('- 決まりにくい企業: **' + worst.company + '**（' + pct(worst.rate) + '%, ' + worst.k + '/' + worst.n + '件）。推薦の母数を絞るか、要件の再確認が必要。');
+  }
+  L.push('');
+  L.push('## 3. 勝ちパターン（内定率が高い条件の組み合わせ）');
+  L.push('');
+  const hi = patterns(S.minN, 'high');
+  if (!hi.length) L.push('最小件数' + S.minN + '件を満たす組み合わせがありません。');
+  for (const x of hi.slice(0, 10)) {
+    L.push('- **' + condText(x.conds) + '** — 内定率 ' + pct(x.rate) + '%（' + x.k + '/' + x.n + '件、全体比 ' + sign(x.lift) + 'pt、95%CI ' + pct(x.ci[0]) + '〜' + pct(x.ci[1]) + '%）');
+  }
+  L.push('');
+  L.push('## 4. 注意したいパターン（内定率が低い条件）');
+  L.push('');
+  const lo2 = patterns(S.minN, 'low');
+  if (!lo2.length) L.push('該当なし。');
+  for (const x of lo2.slice(0, 8)) {
+    L.push('- ' + condText(x.conds) + ' — 内定率 ' + pct(x.rate) + '%（' + x.k + '/' + x.n + '件、全体比 ' + sign(x.lift) + 'pt）');
+  }
+  L.push('');
+  L.push('## 5. この数字の使い方・注意');
+  L.push('');
+  L.push('- ここに出ているのは**相関**であって因果ではない。「この属性だから受かる」ではなく「この条件の人をこの企業に推薦した結果、決まっている」という実績の記録。');
+  L.push('- 件数（n）が小さい行は、次の1件で順位が変わる。n' + S.minN + '件未満は参考値として扱う。');
+  L.push('- 推薦の母数そのものに偏りがある（そもそも出していない属性は0件になる）。「決まらない」のか「出していない」のかを分けて見る。');
+  L.push('- 年齢・性別などの属性は、求人要件の確認とマッチング精度を上げる目的で使う。候補者の選別理由として社外に出したり、求職者への説明に使ったりしない。');
+  L.push('- 更新のたびに数字は動く。四半期に一度、同じ手順で出し直して推移で見るのが使いやすい。');
+  return L.join('\n');
+}
+
+function buildMarkdownMix() {
+  const total = S.records.length;
+  const L = [];
+  L.push('# circus 成約実績メモ（構成比）');
+  L.push('');
+  L.push('- 作成日: ' + new Date().toISOString().slice(0, 10));
+  L.push('- データ: ' + (S.sample ? 'サンプルデータ（架空・デモ用）' : (S.fileName || '読み込みファイル')) + ' / ' + total + 'レコード');
+  L.push('- 注意: 不採用のレコードが無いため内定率は計算していません。以下はすべて「決まった人の構成比」です。');
+  L.push('');
+  L.push('## 1. 決まった人の属性構成');
+  L.push('');
+  for (const h of S.attrCols) {
+    const st = mixAttr(h);
+    if (st.length < 2) continue;
+    L.push('### ' + h);
+    L.push('');
+    L.push('| 区分 | 件数 | 構成比 |');
+    L.push('|---|---:|---:|');
+    for (const x of st) L.push('| ' + x.value + ' | ' + x.count + ' | ' + pct(x.share) + '% |');
+    L.push('');
+  }
+  L.push('## 2. 企業ごとの偏り');
+  L.push('');
+  L.push('指数は全体の構成比を100としたときの出やすさ。130以上はその企業に偏って多い属性。');
+  L.push('');
+  const by = {};
+  for (const r of S.records) (by[r.company] = by[r.company] || []).push(r);
+  L.push('| 企業 | 件数 | 多い属性（指数） |');
+  L.push('|---|---:|---|');
+  for (const [name, recs] of Object.entries(by).sort((a, b) => b[1].length - a[1].length)) {
+    const t = mixCompanyTraits(recs, Math.max(2, Math.round(S.minN / 2))).filter(x => x.index >= 130).slice(0, 4)
+      .map(x => x.value + '(' + x.count + '件・' + Math.round(x.index) + ')').join('、') || '—';
+    L.push('| ' + name + ' | ' + recs.length + ' | ' + t + ' |');
+  }
+  L.push('');
+  L.push('## 3. よく決まっている組み合わせ');
+  L.push('');
+  const pat = mixPatterns(S.minN);
+  if (!pat.length) L.push('最小件数' + S.minN + '件を満たす組み合わせなし。');
+  for (const x of pat.slice(0, 12)) L.push('- ' + condText(x.conds) + ' — ' + x.count + '件（同時に出やすさ指数 ' + Math.round(x.index) + '）');
+  L.push('');
+  L.push('## 4. この数字の使い方・注意');
+  L.push('');
+  L.push('- 構成比が高い＝受かりやすい、ではない。そもそも推薦している母数が多いだけの可能性がある。');
+  L.push('- 内定率を出すには、circusから**不採用・見送りを含む選考履歴**を書き出して読み込ませる必要がある。次回はそのデータで取り直したい。');
+  L.push('- 件数が小さい行は次の1件で順位が変わる。n' + S.minN + '件未満は参考値。');
+  L.push('- 年齢・性別などの属性は、求人要件の確認とマッチング精度を上げる目的で使う。候補者の選別理由として社外に出したり、求職者への説明に使ったりしない。');
+  return L.join('\n');
+}
+
+/* ---------- 列割り当てUI ---------- */
+function renderMapping() {
+  const core = $('#mapcore'); core.innerHTML = '';
+  if (!S.table) return;
+  const mk = (label, key, hint) => {
+    const sel = el('select', {
+      onchange: e => {
+        S.map[key] = e.target.value;
+        if (key === 'result') buildResultMap();
+        S.attrOn[e.target.value] = false;
+        refresh();
+      }
+    }, [el('option', { value: '', text: '（未設定）' })].concat(
+      S.table.headers.map(h => el('option', { value: h, text: h, ...(S.map[key] === h ? { selected: 'selected' } : {}) }))
+    ));
+    return el('div', { class: 'maprow' }, [el('label', { text: label }), el('div', {}, [sel, hint ? el('span', { class: 'note', style: 'margin-left:8px', text: hint }) : null])]);
+  };
+  core.append(mk('応募企業の列', 'company', '誰に出した応募かを示す列'));
+  core.append(mk('選考結果の列', 'result', '内定・不採用などが入っている列'));
+
+  const rm = $('#resultmap'); rm.innerHTML = '';
+  const vals = Object.keys(S.resultClass);
+  if (!vals.length) { rm.append(el('div', { class: 'empty', text: '選考結果の列を指定すると、ここに値の一覧が出ます。' })); }
+  const counts = {};
+  if (S.map.result) for (const r of S.table.rows) counts[r[S.map.result]] = (counts[r[S.map.result]] || 0) + 1;
+  for (const v of vals.sort((a, b) => (counts[b] || 0) - (counts[a] || 0))) {
+    const sel = el('select', { onchange: e => { S.resultClass[v] = e.target.value; refresh(); } },
+      Object.entries(CLASSES).map(([k, t]) => el('option', { value: k, text: t, ...(S.resultClass[v] === k ? { selected: 'selected' } : {}) })));
+    rm.append(el('div', { class: 'maprow' }, [
+      el('label', { text: (v || '（空欄）') + '（' + (counts[v] || 0) + '件）' }),
+      sel
+    ]));
+  }
+
+  const al = $('#attrlist'); al.innerHTML = '';
+  for (const p of S.profiles) {
+    if (p.header === S.map.company || p.header === S.map.result) continue;
+    const kindLabel = { number: '数値→自動ビン', multi: '複数値', category: 'カテゴリ', date: '日付' }[p.kind] || p.kind;
+    al.append(el('label', {}, [
+      el('input', { type: 'checkbox', ...(S.attrOn[p.header] ? { checked: 'checked' } : {}), onchange: e => { S.attrOn[p.header] = e.target.checked; refresh(); } }),
+      el('span', { text: p.header }),
+      el('span', { class: 'typ', text: kindLabel + '・' + p.unique + '種' })
+    ]));
+  }
+  $('#fileinfo').textContent = S.sample
+    ? 'いまはサンプルデータ（架空・' + S.table.rows.length + '行）を表示しています。'
+    : '読み込み済み：' + S.fileName + '（' + S.table.rows.length + '行 / ' + S.table.headers.length + '列）';
+}
+
+/* ---------- タブ ---------- */
+function go(tab) {
+  S.tab = tab;
+  document.querySelectorAll('nav.tabs button').forEach(b => b.setAttribute('aria-selected', String(b.dataset.tab === tab)));
+  document.querySelectorAll('section.panel').forEach(s => s.classList.toggle('on', s.id === 'p-' + tab));
+  window.scrollTo({ top: 0, behavior: 'auto' });
+  snap();
+}
+document.querySelectorAll('nav.tabs button').forEach(b => b.addEventListener('click', () => go(b.dataset.tab)));
+
+function renderAll() {
+  banners();
+  renderSummary();
+  renderAttrs();
+  renderCompanies();
+  renderCross();
+  renderPatterns();
+  renderKnowledge();
+}
+function refresh() {
+  build();
+  saveMap();
+  renderMapping();
+  renderAll();
+  snap();
+}
+
+/* ---------- ファイル受け取り ---------- */
+async function accept(file) {
+  try {
+    const { table } = await readFile(file);
+    if (!table.rows.length) throw new Error('データ行が見つかりませんでした。ヘッダー行とデータが入っているか確認してください。');
+    S.table = table;
+    S.fileName = file.name;
+    S.sample = false;
+    autoMap(true);
+    refresh();
+    go('sum');
+  } catch (e) {
+    $('#banners').prepend(el('div', { class: 'banner err' }, [el('strong', { text: '読み込めませんでした：' }), el('span', { text: e.message })]));
+    go('load');
+  }
+}
+const drop = $('#drop');
+['dragenter', 'dragover'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add('hot'); }));
+['dragleave', 'drop'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove('hot'); }));
+drop.addEventListener('drop', e => { const f = e.dataTransfer.files[0]; if (f) accept(f); });
+$('#pick').addEventListener('click', () => $('#file').click());
+$('#file').addEventListener('change', e => { const f = e.target.files[0]; if (f) accept(f); });
+$('#loadSample').addEventListener('click', () => { loadSample(); go('sum'); });
+
+function loadSample() {
+  S.table = sampleTable();
+  S.fileName = 'サンプルデータ（架空）';
+  S.sample = true;
+  autoMap(false);
+  refresh();
+}
+
+/* ---------- 再公開でも作業が消えないように状態を保持 ---------- */
+function snap() {
+  const h = window.claude && window.claude.hot;
+  if (!h) return;
+  h.snapshot(() => {
+    const big = S.table && S.table.rows.length > 6000;
+    return {
+      tab: S.tab, minN: S.minN, crossAttr: S.crossAttr, patDir: S.patDir, sample: S.sample,
+      fileName: S.fileName, map: S.map, attrOn: S.attrOn, resultClass: S.resultClass,
+      table: S.sample || big ? null : S.table
+    };
+  });
+}
+function start(d) {
+  d = d || {};
+  if (d.table && d.table.headers) {
+    S.table = d.table; S.sample = false; S.fileName = d.fileName || '';
+    autoMap(false);
+    if (d.map) S.map = d.map;
+    if (d.attrOn) S.attrOn = d.attrOn;
+    if (d.resultClass) S.resultClass = d.resultClass;
+  } else {
+    loadSample();
+  }
+  if (d.minN) S.minN = d.minN;
+  if (d.crossAttr) S.crossAttr = d.crossAttr;
+  if (d.patDir) S.patDir = d.patDir;
+  refresh();
+  go(d.tab || 'sum');
+}
+if (window.claude && window.claude.hot && window.claude.hot.ready) window.claude.hot.ready(start);
+else start({});
+</script>
+</body>
+</html>
