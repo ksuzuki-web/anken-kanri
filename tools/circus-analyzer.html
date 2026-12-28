@@ -1529,34 +1529,107 @@ function refresh() {
 }
 
 /* ---------- 貼り付けられたHTMLの表を行列にする ---------- */
-function tableFromHTML(html) {
-  // DOMParserで解析するだけで、このページには一切挿入しない（スクリプトも画像も動かない）
-  const doc = new DOMParser().parseFromString(html, 'text/html');
+/* ---------- 貼り付けられた中身から表を取り出す ----------
+   circusの一覧がdiv組みでも拾えるよう、候補を何通りも試す */
+function cellText(x) { return (x.textContent || '').replace(/\s+/g, ' ').trim(); }
+
+// <table> と ARIA grid を、大きい順にすべて行列化して返す
+function allTableMatrices(doc) {
   const cand = [];
   doc.querySelectorAll('table').forEach(t => {
-    if (t.querySelector('table')) return;                       // 入れ子の外枠は飛ばす
+    if (t.querySelector('table')) return;
     cand.push({ el: t, size: t.querySelectorAll('td,th').length, aria: false });
   });
-  doc.querySelectorAll('[role=table],[role=grid]').forEach(g => {
+  doc.querySelectorAll('[role=table],[role=grid],[role=rowgroup]').forEach(g => {
     if (g.closest('table')) return;
     cand.push({ el: g, size: g.querySelectorAll('[role=cell],[role=gridcell],[role=columnheader]').length, aria: true });
   });
-  if (!cand.length) return null;
-  const best = cand.sort((a, b) => b.size - a.size)[0];
-  const clean = x => (x.textContent || '').replace(/\s+/g, ' ').trim();
-  const m = [];
-  if (best.aria) {
-    best.el.querySelectorAll('[role=row]').forEach(r => {
-      const c = [...r.querySelectorAll('[role=cell],[role=gridcell],[role=columnheader]')].map(clean);
-      if (c.length) m.push(c);
-    });
-  } else {
-    [...best.el.rows].forEach(r => {
-      const c = [...r.cells].map(clean);
-      if (c.length) m.push(c);
-    });
+  return cand.sort((a, b) => b.size - a.size).map(c => {
+    const m = [];
+    if (c.aria) {
+      c.el.querySelectorAll('[role=row]').forEach(r => {
+        const cells = [...r.querySelectorAll('[role=cell],[role=gridcell],[role=columnheader]')].map(cellText);
+        if (cells.length) m.push(cells);
+      });
+    } else {
+      [...c.el.rows].forEach(r => { const cells = [...r.cells].map(cellText); if (cells.length) m.push(cells); });
+    }
+    return m;
+  }).filter(m => m.length >= 2);
+}
+
+// 同じ形の要素が縦に並んでいる「表もどき」（div組みの一覧）を探す
+function gridMatrices(doc) {
+  const found = [];
+  const sig = c => (c.getAttribute && c.getAttribute('class')) || c.tagName;
+  doc.querySelectorAll('div,ul,ol,section,tbody,main').forEach(E => {
+    const kids = [...E.children].filter(c => cellText(c));
+    if (kids.length < 3) return;
+    const counts = {};
+    kids.forEach(c => { const k = sig(c); counts[k] = (counts[k] || 0) + 1; });
+    const top = Object.entries(counts).sort((a, b) => b[1] - a[1])[0];
+    if (!top || top[1] < 3 || top[1] / kids.length < 0.7) return;
+    const rows = kids.filter(c => sig(c) === top[0]);
+    const cellsOf = r => {
+      let c = [...r.children].filter(x => cellText(x));
+      if (c.length < 2) c = [...r.querySelectorAll('*')].filter(x => !x.children.length && cellText(x));
+      return c.map(cellText);
+    };
+    let m = rows.map(cellsOf).filter(r => r.length >= 2);
+    if (m.length < 3) return;
+    // 幅がそろっている行だけ採用
+    const width = {};
+    m.forEach(r => width[r.length] = (width[r.length] || 0) + 1);
+    const w = +Object.entries(width).sort((a, b) => b[1] - a[1])[0][0];
+    m = m.filter(r => r.length === w);
+    if (m.length < 3 || w < 2) return;
+    // 直前に同じ列数の見出しらしき固まりがあれば、見出し行として足す
+    let head = null;
+    const prev = E.previousElementSibling;
+    if (prev) {
+      const hc = [...prev.children].filter(x => cellText(x)).map(cellText);
+      if (hc.length === w) head = hc;
+    }
+    if (!head) {
+      const hdr = E.querySelector('[role=columnheader]') ? null : null;
+      head = Array.from({ length: w }, (_, i) => '列' + (i + 1));
+      found.push({ score: m.length * w, m: [head].concat(m) });
+      return;
+    }
+    found.push({ score: m.length * w + 5, m: [head].concat(m) });
+  });
+  return found.sort((a, b) => b.score - a.score).map(x => x.m);
+}
+
+// 候補を順に試して、最初に使える表を返す
+function matrixFromPaste(html, text) {
+  const tries = [];
+  if (html) {
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    tries.push(...allTableMatrices(doc));
+    tries.push(...gridMatrices(doc).slice(0, 3));
   }
-  return m.length >= 2 ? m : null;
+  if (text && text.trim()) tries.push(parseDelimited(text));
+  // 2列以上かつデータ行ありを優先
+  for (const m of tries) { const t = toTable(m); if (t.rows.length && t.headers.length >= 2) return t; }
+  for (const m of tries) { const t = toTable(m); if (t.rows.length) return t; }
+  return null;
+}
+
+// 失敗したときに、何が見えていたかを言う
+function pasteDiag(html, text) {
+  const parts = [];
+  if (html) {
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    const ts = allTableMatrices(doc), gs = gridMatrices(doc);
+    const big = ts[0] ? ts[0].length + '行×' + (ts[0][0] || []).length + '列' : 'なし';
+    parts.push('HTML ' + html.length + '文字');
+    parts.push('表 ' + ts.length + '個（最大 ' + big + '）');
+    parts.push('表もどき ' + gs.length + '個' + (gs[0] ? '（最大 ' + gs[0].length + '行×' + (gs[0][0] || []).length + '列）' : ''));
+  } else parts.push('HTMLなし');
+  const lines = (text || '').split(/\n/).filter(x => x.trim()).length;
+  parts.push('テキスト ' + lines + '行');
+  return parts.join(' / ');
 }
 
 /* ---------- 取り込み（置き換え / 追加） ---------- */
@@ -1660,12 +1733,10 @@ $('#pastezone').addEventListener('paste', e => {
   const html = cd.getData('text/html');
   const text = cd.getData('text/plain');
   try {
-    let matrix = html ? tableFromHTML(html) : null;
-    if (!matrix) {
-      if (!text || !text.trim()) throw new Error('貼り付けられた内容が空です。');
-      matrix = parseDelimited(text);
-    }
-    const r = ingest(toTable(matrix), '画面から貼り付け');
+    if (!html && !(text || '').trim()) throw new Error('クリップボードが空でした。もう一度コピーし直してください。');
+    const t = matrixFromPaste(html, text);
+    if (!t) throw new Error('表として読める形が見つかりませんでした。［' + pasteDiag(html, text) + '］');
+    const r = ingest(t, '画面から貼り付け');
     $('#pastezone').value = '';
     sayPaste(r.added + '行を取り込みました（合計' + r.total + '行' + (r.dup ? ' / 重複' + r.dup + '行は除外' : '') + '）。サマリータブで結果を確認してください。');
     renderStock();
@@ -1691,37 +1762,63 @@ function CIRCUS_GRAB() {
   var pick = 0, auto = { on: false, stop: false, pages: 0 };
   var txt = function (x) { return (x.innerText || x.textContent || '').replace(/\s+/g, ' ').trim(); };
 
-  /* ---- 表を探す ---- */
-  function findTables(root) {
+  /* ---- 表を探す（<table> / ARIA grid / div組みの一覧） ---- */
+  function scan(root) {
     var out = [];
+    var add = function (m, bonus) {
+      if (!m || m.length < 2) return;
+      var w = (m[0] || []).length;
+      if (w < 2) return;
+      out.push({ m: m, n: (m.length - 1) * w + (bonus || 0) });
+    };
     Array.prototype.forEach.call(root.querySelectorAll('table'), function (t) {
       if (t.querySelector('table')) return;
-      var n = t.querySelectorAll('td,th').length;
-      if (n >= 6) out.push({ el: t, n: n, aria: false });
+      var m = [];
+      Array.prototype.forEach.call(t.rows, function (r) { var c = Array.prototype.map.call(r.cells, txt); if (c.length) m.push(c); });
+      add(m, 20);
     });
     Array.prototype.forEach.call(root.querySelectorAll('[role=table],[role=grid]'), function (g) {
       if (g.closest && g.closest('table')) return;
-      var n = g.querySelectorAll('[role=cell],[role=gridcell],[role=columnheader]').length;
-      if (n >= 6) out.push({ el: g, n: n, aria: true });
-    });
-    return out.sort(function (a, b) { return b.n - a.n; });
-  }
-  function matrixOf(t) {
-    var m = [];
-    if (t.aria) {
-      Array.prototype.forEach.call(t.el.querySelectorAll('[role=row]'), function (r) {
+      var m = [];
+      Array.prototype.forEach.call(g.querySelectorAll('[role=row]'), function (r) {
         var c = Array.prototype.map.call(r.querySelectorAll('[role=cell],[role=gridcell],[role=columnheader]'), txt);
         if (c.length) m.push(c);
       });
-    } else {
-      Array.prototype.forEach.call(t.el.rows, function (r) {
-        var c = Array.prototype.map.call(r.cells, txt);
-        if (c.length) m.push(c);
-      });
-    }
-    return m;
+      add(m, 20);
+    });
+    Array.prototype.forEach.call(root.querySelectorAll('div,ul,ol,section'), function (E) {
+      var kids = Array.prototype.filter.call(E.children, function (c) { return txt(c); });
+      if (kids.length < 3) return;
+      var sig = function (c) { return (c.getAttribute && c.getAttribute('class')) || c.tagName; };
+      var cnt = {};
+      kids.forEach(function (c) { var k = sig(c); cnt[k] = (cnt[k] || 0) + 1; });
+      var top = Object.keys(cnt).sort(function (a, b) { return cnt[b] - cnt[a]; })[0];
+      if (!top || cnt[top] < 3 || cnt[top] / kids.length < 0.7) return;
+      var cellsOf = function (r) {
+        var c = Array.prototype.filter.call(r.children, function (x) { return txt(x); });
+        if (c.length < 2) c = Array.prototype.filter.call(r.querySelectorAll('*'), function (x) { return !x.children.length && txt(x); });
+        return c.map(txt);
+      };
+      var m = kids.filter(function (c) { return sig(c) === top; }).map(cellsOf).filter(function (r) { return r.length >= 2; });
+      if (m.length < 3) return;
+      var w = {};
+      m.forEach(function (r) { w[r.length] = (w[r.length] || 0) + 1; });
+      var best = +Object.keys(w).sort(function (a, b) { return w[b] - w[a]; })[0];
+      m = m.filter(function (r) { return r.length === best; });
+      if (m.length < 3 || best < 2) return;
+      var head = null, prev = E.previousElementSibling;
+      if (prev) {
+        var hc = Array.prototype.filter.call(prev.children, function (x) { return txt(x); }).map(txt);
+        if (hc.length === best) head = hc;
+      }
+      if (!head) { head = []; for (var i = 0; i < best; i++) head.push('列' + (i + 1)); }
+      add([head].concat(m), 0);
+    });
+    return out.sort(function (a, b) { return b.n - a.n; }).slice(0, 6);
   }
-  function current() { var t = findTables(document); return t[Math.min(pick, t.length - 1)] || null; }
+  function matrixOf(t) { return t.m; }
+  function findTables(root) { return scan(root); }
+  function current() { var t = scan(document); return t[Math.min(pick, t.length - 1)] || null; }
   function sigOf(m) { return m.length + '|' + ((m[1] || []).join('')) + '|' + ((m[m.length - 1] || []).join('')); }
 
   /* ---- 貯める ---- */
@@ -1789,9 +1886,9 @@ function CIRCUS_GRAB() {
     msg((auto.pages + 2) + 'ページ目を読み込み中…');
     fetch(url, { credentials: 'same-origin' }).then(function (r) { return r.text(); }).then(function (html) {
       var doc = new DOMParser().parseFromString(html, 'text/html');
-      var ts = findTables(doc);
+      var ts = scan(doc);
       if (!ts.length) return finish('次のページに表が見つかりませんでした（ここまで' + store().rows.length + '行）');
-      var res = addMatrix(matrixOf(ts[0]));
+      var res = addMatrix(ts[0].m);
       auto.pages++;
       msg(auto.pages + 1 + 'ページ目：' + res.add + '行追加（合計' + res.total + '行）');
       if (res.add === 0) return finish('新しい行がなくなったので止めました（合計' + res.total + '行）');
@@ -1837,7 +1934,10 @@ function CIRCUS_GRAB() {
   var G = 'background:transparent;border:1px solid #e1e7ea;border-radius:6px;padding:7px 10px;font:inherit;cursor:pointer;';
   function paint() {
     var d = store(), ts = findTables(document);
-    var opts = ts.map(function (t, i) { return '<option value="' + i + '"' + (i === pick ? ' selected' : '') + '>表' + (i + 1) + '（' + matrixOf(t).length + '行）</option>'; }).join('');
+    var opts = ts.map(function (t, i) {
+      var m = t.m;
+      return '<option value="' + i + '"' + (i === pick ? ' selected' : '') + '>表' + (i + 1) + '（' + (m.length - 1) + '行×' + (m[0] || []).length + '列）</option>';
+    }).join('');
     box.innerHTML = '<div style="font-weight:700;margin-bottom:6px">circus取り込み</div>'
       + (ts.length ? '<div style="margin-bottom:8px"><select id="cg_sel" style="width:100%;padding:4px;border:1px solid #e1e7ea;border-radius:5px;font:inherit">' + opts + '</select></div>'
         : '<div style="color:#d85041;margin-bottom:8px">このページに表が見つかりません。一覧画面で押してください。</div>')
