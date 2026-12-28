@@ -1,0 +1,339 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>circus分析ツールの使い方</title>
+<meta name="claude:search" content="circusの選考実績を集計する分析ツールの操作手順書。キーボードのコピーと貼り付けでデータを取り込む方法、全ページを自動で集めるブックマークの登録方法、結果のグラフの読みかた、うまくいかないときの対処を、実際の画面写真つきで1手順ずつ説明する。白地にネイビーと赤の、印刷して配れる社内マニュアル。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700&family=Montserrat:wght@700&display=swap" rel="stylesheet">
+<style>
+/* レイアウト: 1カラムの手順書。大きな番号を左に置き、各手順に実画面の写真を添える */
+:root{
+  --bg:#f3f5f6;
+  --surface:#ffffff;
+  --ink:#233d4c;
+  --muted:#6b7d87;
+  --line:#e1e7ea;
+  --red:#d85041;
+  --red-soft:#fbeeec;
+  --navy-soft:#e8eef2;
+  --good:#1f8a5f;
+  --good-soft:#e6f4ee;
+  --warn:#b7791f;
+  --warn-soft:#fdf3e2;
+  --font-body:"Noto Sans JP","Hiragino Sans","Yu Gothic",sans-serif;
+  --font-num:"Montserrat","Helvetica Neue",Arial,sans-serif;
+  color-scheme:light;
+}
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme="light"]){
+    --bg:#131c22;--surface:#1b262e;--ink:#e6edf1;--muted:#9bb0bc;--line:#2d3d47;
+    --red:#f07a6c;--red-soft:#3a2724;--navy-soft:#24323b;
+    --good:#4cc08c;--good-soft:#1d3029;--warn:#e0a94a;--warn-soft:#332818;
+    color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#131c22;--surface:#1b262e;--ink:#e6edf1;--muted:#9bb0bc;--line:#2d3d47;
+  --red:#f07a6c;--red-soft:#3a2724;--navy-soft:#24323b;
+  --good:#4cc08c;--good-soft:#1d3029;--warn:#e0a94a;--warn-soft:#332818;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{background:var(--bg);color:var(--ink);font-family:var(--font-body);font-size:16px;line-height:1.9;-webkit-text-size-adjust:100%}
+h1,h2,h3{text-wrap:balance;margin:0}
+img{max-width:100%;display:block;border-radius:8px;border:1px solid var(--line)}
+a{color:var(--red)}
+.wrap{max-width:760px;margin:0 auto;padding:0 20px}
+
+header.top{background:var(--ink);color:#fff;padding:34px 0 30px}
+header.top .wrap{max-width:760px}
+header.top h1{font-size:28px;font-weight:700;letter-spacing:.01em}
+header.top p{margin:10px 0 0;font-size:15px;opacity:.86}
+.linkbox{margin-top:20px;background:rgba(255,255,255,.1);border-radius:10px;padding:14px 18px}
+.linkbox b{display:block;font-size:13px;opacity:.8;font-weight:500;margin-bottom:2px}
+.linkbox a{color:#fff;font-size:15px;word-break:break-all}
+
+main{padding:30px 0 70px}
+
+/* 章 */
+.chapter{margin:0 0 14px}
+.chapter h2{font-size:22px;font-weight:700;padding-bottom:10px;border-bottom:3px solid var(--red)}
+.chapter p.lead{font-size:15px;color:var(--muted);margin:10px 0 0}
+
+/* 手順 */
+.step{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:20px 22px;margin:14px 0;display:grid;grid-template-columns:46px 1fr;gap:4px 16px;align-items:start}
+.step .no{grid-row:span 2;width:46px;height:46px;border-radius:50%;background:var(--red);color:#fff;font-family:var(--font-num);font-size:21px;font-weight:700;display:flex;align-items:center;justify-content:center}
+.step h3{font-size:18px;font-weight:700;align-self:center;min-height:46px;display:flex;align-items:center}
+.step .body{grid-column:2}
+.step .body > *:first-child{margin-top:0}
+.step p{margin:0 0 10px}
+.step img{margin:12px 0 6px}
+.cap{font-size:13px;color:var(--muted);margin:0 0 6px}
+
+/* キーの表示 */
+kbd{display:inline-block;font-family:var(--font-num);font-size:15px;font-weight:700;background:var(--surface);color:var(--ink);border:1px solid var(--muted);border-bottom-width:3px;border-radius:6px;padding:2px 10px;margin:0 2px;line-height:1.5}
+.keys{background:var(--navy-soft);border-radius:10px;padding:14px 16px;margin:12px 0;font-size:17px;text-align:center}
+.keys .plus{color:var(--muted);margin:0 4px}
+.keys .then{display:block;font-size:13px;color:var(--muted);margin:6px 0}
+
+/* 注意・補足 */
+.tip{border-left:4px solid var(--good);background:var(--good-soft);border-radius:0 8px 8px 0;padding:12px 16px;margin:12px 0;font-size:14.5px}
+.warn{border-left:4px solid var(--warn);background:var(--warn-soft);border-radius:0 8px 8px 0;padding:12px 16px;margin:12px 0;font-size:14.5px}
+.tip b,.warn b{display:block;margin-bottom:2px}
+
+/* 読みかた */
+.read{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:20px 22px;margin:14px 0}
+.read h3{font-size:18px;font-weight:700;margin-bottom:8px}
+.read img{margin:12px 0 8px}
+
+/* 困ったとき */
+.qa{background:var(--surface);border:1px solid var(--line);border-radius:12px;overflow:hidden;margin:14px 0}
+.qa dt{background:var(--red-soft);color:var(--red);font-weight:700;padding:11px 18px;font-size:15px;border-top:1px solid var(--line)}
+.qa dt:first-child{border-top:0}
+.qa dd{margin:0;padding:14px 18px;font-size:15px}
+.qa dd p{margin:0 0 8px}
+.qa dd p:last-child{margin:0}
+
+.sign{text-align:center;font-size:14px;color:var(--muted);margin-top:34px;padding-top:18px;border-top:1px solid var(--line)}
+mark{background:var(--warn-soft);color:var(--ink);padding:1px 4px;border-radius:3px;font-weight:700}
+@media (max-width:560px){
+  body{font-size:15px}
+  .step{grid-template-columns:38px 1fr;padding:16px;gap:4px 12px}
+  .step .no{width:38px;height:38px;font-size:18px}
+  .step h3{font-size:16px;min-height:38px}
+  header.top h1{font-size:23px}
+  .keys{font-size:15px}
+}
+@media print{
+  body{background:#fff}
+  .step,.read,.qa{break-inside:avoid}
+  header.top{background:#fff;color:var(--ink);border-bottom:3px solid var(--red)}
+  .linkbox{background:var(--navy-soft)}
+  .linkbox a{color:var(--ink)}
+}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+
+<header class="top">
+  <div class="wrap">
+    <h1>circus分析ツールの使い方</h1>
+    <p>circusの実績から「どんな人が、どの会社で決まりやすいか」を出す道具です。<br>やることは、コピーして貼り付けるだけです。</p>
+    <div class="linkbox">
+      <b>ツールはこちら（お気に入りに入れておいてください）</b>
+      <a href="https://claude.ai/artifact/9BWcQumStjbhYG2Af7mWJC">https://claude.ai/artifact/9BWcQumStjbhYG2Af7mWJC</a>
+    </div>
+  </div>
+</header>
+
+<main class="wrap">
+
+  <div class="chapter">
+    <h2>第1部　まずは1ページだけ試す</h2>
+    <p class="lead">5分で終わります。うまくいってから第2部に進んでください。</p>
+  </div>
+
+  <div class="step">
+    <div class="no">1</div>
+    <h3>ツールを開く</h3>
+    <div class="body">
+      <p>上のリンクをクリックして開きます。開いたタブは、閉じずにそのままにしてください。</p>
+      <img src="01-top.jpg" alt="ツールを開いたときの画面。上に「circus 成約パターン分析」という題名と、データ読み込み・サマリーなどのタブが並び、オレンジ色の帯でサンプルデータ表示中と書かれている">
+      <p class="cap">最初はこういう画面が出ます。</p>
+      <div class="tip">
+        <b>オレンジ色の帯は気にしなくて大丈夫</b>
+        練習用のニセのデータが入っているだけです。本物を入れると消えます。
+      </div>
+    </div>
+  </div>
+
+  <div class="step">
+    <div class="no">2</div>
+    <h3>circusの画面をコピーする</h3>
+    <div class="body">
+      <p>circusのタブに切り替えます。選考の一覧が出ている状態にしてください。</p>
+      <p>そのまま、キーボードを2回押します。</p>
+      <div class="keys">
+        <kbd>Ctrl</kbd><span class="plus">＋</span><kbd>A</kbd>
+        <span class="then">↓ 画面が青くなります</span>
+        <kbd>Ctrl</kbd><span class="plus">＋</span><kbd>C</kbd>
+        <span class="then">↓ 見た目は変わりませんが、これでコピーできています</span>
+      </div>
+      <p><kbd>Ctrl</kbd>を押したまま、もう片方の指で<kbd>A</kbd>を押す、という操作です。Macを使っている人は、<kbd>Ctrl</kbd>のかわりに<kbd>⌘</kbd>（コマンド）を押してください。</p>
+      <div class="warn">
+        <b>画面が青くならないときは</b>
+        表の左上にマウスを置いて、左ボタンを押したまま右下まで引っぱり、指を離してください。表だけが青くなります。そのあと<kbd>Ctrl</kbd>＋<kbd>C</kbd>を押します。
+      </div>
+    </div>
+  </div>
+
+  <div class="step">
+    <div class="no">3</div>
+    <h3>ツールに貼り付ける</h3>
+    <div class="body">
+      <p>ツールのタブに戻ります。画面の一番上にある<mark>「データ読み込み」</mark>という文字をクリックしてください。</p>
+      <p>下のほうに、こういう白い枠があります。</p>
+      <img src="02-paste.jpg" alt="ツールの画面。「B. circusの画面からコピーして貼り付ける」という見出しの下に、点線で囲まれた白い入力枠があり、「ここをクリックして貼り付け」と書かれている">
+      <p class="cap">「B. circusの画面からコピーして貼り付ける」の下にある枠です。</p>
+      <p>この<mark>白い枠の中をクリック</mark>して、カーソルが点滅したら、キーボードを押します。</p>
+      <div class="keys">
+        <kbd>Ctrl</kbd><span class="plus">＋</span><kbd>V</kbd>
+      </div>
+    </div>
+  </div>
+
+  <div class="step">
+    <div class="no">4</div>
+    <h3>成功したか確かめる</h3>
+    <div class="body">
+      <p>枠の下に、<mark>緑色の文字</mark>でこう出れば成功です。</p>
+      <img src="04-success.jpg" alt="貼り付けに成功した画面。白い枠の下に緑色の文字で「5行を取り込みました（合計5行）。サマリータブで結果を確認してください。」と表示されている">
+      <p class="cap">「○行を取り込みました」と出たら、もう分析は終わっています。</p>
+      <p>あとは画面の上のタブをクリックして、結果を見るだけです。見かたは<a href="#read">このページの後ろのほう</a>に書いてあります。</p>
+      <div class="warn">
+        <b>赤い文字が出たときは</b>
+        このページの一番下「うまくいかないとき」を見てください。
+      </div>
+    </div>
+  </div>
+
+  <div class="chapter" style="margin-top:36px">
+    <h2>第2部　全ページまとめて取る</h2>
+    <p class="lead">一覧が何ページもあって、第1部を何度も繰り返すことになる場合だけ必要です。1ページで足りている人は、ここは読まなくて大丈夫です。</p>
+  </div>
+
+  <div class="step">
+    <div class="no">5</div>
+    <h3>お気に入りバーを出す</h3>
+    <div class="body">
+      <p>キーボードでこれを押します。</p>
+      <div class="keys">
+        <kbd>Ctrl</kbd><span class="plus">＋</span><kbd>Shift</kbd><span class="plus">＋</span><kbd>B</kbd>
+      </div>
+      <p>画面の上のほう、住所（URL）を入れる欄のすぐ下に、<mark>横長の細い帯</mark>が出ます。これが「お気に入りバー」です。</p>
+      <p>もともと出ている人は、何も変わりません。それで大丈夫です。</p>
+    </div>
+  </div>
+
+  <div class="step">
+    <div class="no">6</div>
+    <h3>赤いボタンを、その帯まで引っぱる</h3>
+    <div class="body">
+      <p>ツールの「データ読み込み」タブを下にスクロールすると、赤いボタンがあります。</p>
+      <img src="03-bookmarklet.jpg" alt="ツールの画面。「C. ブックマークレットで全ページ一括取り込み」という見出しの下に、赤い「circus取り込み」ボタンと「コードをコピー」ボタンが並び、その下に手順が4つ書かれている">
+      <p class="cap">「C. ブックマークレットで全ページ一括取り込み」の中の、赤いボタンです。</p>
+      <p>この赤いボタンを、マウスで<mark>つかんだまま、上の帯まで運んで離します</mark>。</p>
+      <p>やり方は次のとおりです。</p>
+      <p>① 赤いボタンの上にカーソルを置く　→　② 左ボタンを押したまま離さない　→　③ そのまま上の帯まで動かす　→　④ 帯の上で指を離す</p>
+      <p>帯に「circus取り込み」という文字が増えれば成功です。</p>
+      <div class="tip">
+        <b>引っぱれなかったときは、こちらのほうが確実です</b>
+        <p style="margin:6px 0 0">① ツールの「コードをコピー」ボタンを押す<br>
+        ② <kbd>Ctrl</kbd>＋<kbd>Shift</kbd>＋<kbd>O</kbd> を押す（お気に入りの管理画面が開きます）<br>
+        ③ 右上の <b>⋮</b>（縦に点が3つ）をクリック<br>
+        ④ 「新しいブックマークを追加」を選ぶ<br>
+        ⑤ 名前に <b>circus取り込み</b> と入れる<br>
+        ⑥ URLの欄をクリックして <kbd>Ctrl</kbd>＋<kbd>V</kbd><br>
+        ⑦ 保存を押す</p>
+      </div>
+    </div>
+  </div>
+
+  <div class="step">
+    <div class="no">7</div>
+    <h3>circusの画面で押す</h3>
+    <div class="body">
+      <p>circusの一覧画面を開いて、いま登録した<mark>お気に入りの「circus取り込み」をクリック</mark>します。</p>
+      <p>すると、circusの画面の<mark>右下に小さな白い箱</mark>が出ます。</p>
+      <img src="07-panel.jpg" alt="circusの画面の右下に出る小さなパネル。「circus取り込み」という題名、表の選択欄、貯めた行数0、そして「⚡ 全ページ自動」「＋このページ」「コピー」「クリア」「閉じる」のボタンが並んでいる">
+      <p class="cap">この箱です。ツールの中ではなく、circusの画面に出ます。</p>
+      <p>この箱の中の<mark>「⚡ 全ページ自動」を押します</mark>。あとは待つだけです。</p>
+    </div>
+  </div>
+
+  <div class="step">
+    <div class="no">8</div>
+    <h3>終わったらコピーして貼り付ける</h3>
+    <div class="body">
+      <p>「何ページ目を読み込み中」と進んでいき、終わるとこうなります。</p>
+      <img src="08-panel-done.jpg" alt="取り込みが終わったパネル。貯めた行数が53になり、「最後のページまで取り込みました（合計53行）」と緑色で表示されている">
+      <p class="cap">「最後のページまで取り込みました」と出たら完了です。</p>
+      <p>そうしたら<mark>「コピー」を押します</mark>。</p>
+      <p>あとは第1部の手順3と同じです。ツールのタブに戻って、白い枠をクリックして<kbd>Ctrl</kbd>＋<kbd>V</kbd>。</p>
+      <div class="tip">
+        <b>途中で止めたいとき</b>
+        「停止」を押せば止まります。そこまでに集めた分は残っているので、「コピー」を押して使えます。
+      </div>
+    </div>
+  </div>
+
+  <div class="chapter" id="read" style="margin-top:36px">
+    <h2>結果の見かた</h2>
+    <p class="lead">タブはたくさんありますが、まずはこの2つだけで十分です。</p>
+  </div>
+
+  <div class="read">
+    <h3>「属性別の内定率」タブ</h3>
+    <p>棒グラフが並びます。<mark>赤い縦線より右に伸びているものが、内定が出やすい属性</mark>です。それだけ覚えれば読めます。</p>
+    <img src="05-attr.jpg" alt="属性別の内定率の画面。年齢の区分ごとに横棒グラフが並び、赤い縦線が全体の平均を示している。緑の棒は平均より高く、赤い棒は低い">
+    <p class="cap">緑の棒は平均より高い、赤い棒は平均より低い、という意味です。</p>
+    <p>棒の右にある <b>(5/20)</b> のような数字は、「20人出して5人決まった」という意味です。この<mark>右の数字が5より小さいときは、まだ偶然かもしれません</mark>。参考程度に見てください。</p>
+  </div>
+
+  <div class="read">
+    <h3>「勝ちパターン」タブ</h3>
+    <p>「30〜34歳 × 宅建士あり」のように、<mark>決まりやすい条件の組み合わせ</mark>が上から順に並びます。上にあるものほど確かです。</p>
+    <img src="06-pattern.jpg" alt="勝ちパターンの画面。条件の組み合わせごとに、内定率、件数、全体比、信頼区間が並んでいる">
+    <p class="cap">そのまま社内で共有できる形になっています。</p>
+    <p>「ナレッジ出力」タブを開くと、この内容が文章になっています。コピーして議事録や資料に貼れます。</p>
+  </div>
+
+  <div class="chapter" style="margin-top:36px">
+    <h2>うまくいかないとき</h2>
+  </div>
+
+  <dl class="qa">
+    <dt>赤い字で「取り込めませんでした」と出る</dt>
+    <dd>
+      <p>表以外の場所をコピーしています。もう一度、表の左上から右下までマウスで引っぱって選んでから、<kbd>Ctrl</kbd>＋<kbd>C</kbd>してください。</p>
+      <p>それでも出る場合は、<mark>赤い字の最後にある［　］の中身をそのまま教えてください</mark>。原因が分かります。</p>
+    </dd>
+
+    <dt>数字が0ばかり／「構成比モード」と出る</dt>
+    <dd>
+      <p>落ちた人のデータが入っていません。決まった人だけでは、内定率は計算できません。</p>
+      <p>circusの画面で「成約のみ」などの絞り込みが掛かっていないか見てください。落ちた人も一緒に取り込む必要があります。</p>
+    </dd>
+
+    <dt>列の名前がずれている／おかしい</dt>
+    <dd>
+      <p>「データ読み込み」タブの<b>「2. 列の割り当て」</b>で直せます。「応募企業の列」と「選考結果の列」が正しいかだけ見てください。</p>
+      <p>一度直せば次回から覚えています。</p>
+    </dd>
+
+    <dt>「このページに表が見つかりません」と出る</dt>
+    <dd>
+      <p>circusの画面の作りが想定と違います。こちらで直せるので、そのまま伝えてください。</p>
+    </dd>
+
+    <dt>最初からやり直したい</dt>
+    <dd>
+      <p>「データ読み込み」タブの<b>「取り込みデータを消す」</b>ボタンを押せば、まっさらに戻ります。</p>
+    </dd>
+
+    <dt>データはどこかに送られていませんか</dt>
+    <dd>
+      <p>送られていません。計算はすべて自分のパソコンのブラウザの中だけで行われます。候補者の情報が外に出ることはありません。</p>
+    </dd>
+  </dl>
+
+  <p class="sign">宅建Jobエージェント ユニット内資料</p>
+</main>
+
+</body>
+</html>
