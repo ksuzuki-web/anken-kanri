@@ -1761,6 +1761,8 @@ function CIRCUS_GRAB() {
   var prev = document.getElementById(PID); if (prev) prev.remove();
   var pick = 0, auto = { on: false, stop: false, pages: 0 };
   var txt = function (x) { return (x.innerText || x.textContent || '').replace(/\s+/g, ' ').trim(); };
+  // このパネル自身は数えない
+  var mine = function (n) { return !!(n && n.closest && n.closest('#' + PID)); };
 
   /* ---- 表を探す（<table> / ARIA grid / div組みの一覧） ---- */
   function scan(root) {
@@ -1772,13 +1774,13 @@ function CIRCUS_GRAB() {
       out.push({ m: m, n: (m.length - 1) * w + (bonus || 0) });
     };
     Array.prototype.forEach.call(root.querySelectorAll('table'), function (t) {
-      if (t.querySelector('table')) return;
+      if (t.querySelector('table') || mine(t)) return;
       var m = [];
       Array.prototype.forEach.call(t.rows, function (r) { var c = Array.prototype.map.call(r.cells, txt); if (c.length) m.push(c); });
       add(m, 20);
     });
     Array.prototype.forEach.call(root.querySelectorAll('[role=table],[role=grid]'), function (g) {
-      if (g.closest && g.closest('table')) return;
+      if ((g.closest && g.closest('table')) || mine(g)) return;
       var m = [];
       Array.prototype.forEach.call(g.querySelectorAll('[role=row]'), function (r) {
         var c = Array.prototype.map.call(r.querySelectorAll('[role=cell],[role=gridcell],[role=columnheader]'), txt);
@@ -1787,6 +1789,7 @@ function CIRCUS_GRAB() {
       add(m, 20);
     });
     Array.prototype.forEach.call(root.querySelectorAll('div,ul,ol,section'), function (E) {
+      if (mine(E)) return;
       var kids = Array.prototype.filter.call(E.children, function (c) { return txt(c); });
       if (kids.length < 3) return;
       var sig = function (c) { return (c.getAttribute && c.getAttribute('class')) || c.tagName; };
@@ -1844,10 +1847,11 @@ function CIRCUS_GRAB() {
 
   /* ---- 「次へ」を探す ---- */
   function findNext(root) {
-    var re = /^(次へ|次のページ|次|つぎへ|Next|next|NEXT|›|»|＞|>|→|>>)$/;
+    var re = /^(次へ|次のページ|次|つぎへ|もっと見る|さらに表示|続きを読み込む|次の\d+件|Next|next|NEXT|More|more|Load more|›|»|＞|>|→|>>)$/;
     var list = [];
     var rel = root.querySelector('a[rel=next]'); if (rel) list.push(rel);
     Array.prototype.forEach.call(root.querySelectorAll('a,button'), function (n) {
+      if (mine(n)) return;
       var t = txt(n), al = (n.getAttribute && (n.getAttribute('aria-label') || n.getAttribute('title'))) || '';
       if (t.length <= 12 && (re.test(t) || /次|next/i.test(al))) list.push(n);
     });
@@ -1876,8 +1880,41 @@ function CIRCUS_GRAB() {
     if (!t) return finish('表が見つかりません');
     addMatrix(matrixOf(t));
     var nx = findNext(document), h = hrefOf(nx);
-    if (!nx) return finish('次のページが見つかりません。1ページだけ取り込みました');
-    if (h) fetchLoop(h); else clickLoop();
+    if (h) return fetchLoop(h);
+    if (nx) return clickLoop();
+    msg('「次へ」が無いので、スクロールで続きを読み込みます');
+    scrollLoop(0);
+  }
+
+  // スクロールすると続きが出てくる作り（無限スクロール）に対応
+  function scrollBox(t) {
+    var e = t && t.el ? t.el : null;
+    var n = e;
+    while (n && n !== document.body) {
+      if (n.scrollHeight > n.clientHeight + 40 && /auto|scroll/.test(getComputedStyle(n).overflowY)) return n;
+      n = n.parentElement;
+    }
+    return null;
+  }
+  function scrollLoop(noGrow) {
+    if (auto.stop || auto.pages >= MAXPAGE) return finish();
+    var before = store().rows.length;
+    var t = current();
+    var box = t ? scrollBox(t) : null;
+    if (box) box.scrollTop = box.scrollHeight;
+    window.scrollTo(0, document.body.scrollHeight);
+    var more = findNext(document);
+    if (more && !hrefOf(more)) { try { more.click(); } catch (e) { } }
+    setTimeout(function () {
+      if (auto.stop) return finish('止めました');
+      var t2 = current();
+      if (t2) addMatrix(matrixOf(t2));
+      var after = store().rows.length;
+      auto.pages++;
+      if (after > before) { msg('スクロールで' + (after - before) + '行追加（合計' + after + '行）'); scrollLoop(0); }
+      else if (noGrow < 2) { msg('続きを待っています…'); scrollLoop(noGrow + 1); }
+      else finish('これ以上は増えませんでした。合計' + after + '行を取り込みました');
+    }, 1200);
   }
 
   // ページがURLで分かれている場合：画面を動かさず裏で読む（速い・確実）
@@ -1919,9 +1956,10 @@ function CIRCUS_GRAB() {
         msg(auto.pages + 1 + 'ページ目：' + res.add + '行追加（合計' + res.total + '行）');
         if (res.add === 0) return finish('新しい行がなくなったので止めました（合計' + res.total + '行）');
         setTimeout(clickLoop, 300);
-      } else if (++tries > 40) {
+      } else if (++tries > 30) {
         clearInterval(iv);
-        finish('ページが切り替わりませんでした（ここまで' + store().rows.length + '行）');
+        msg('「次へ」で変わらないので、スクロールを試します');
+        scrollLoop(0);
       }
     }, 300);
   }
@@ -1950,12 +1988,50 @@ function CIRCUS_GRAB() {
       + '</div>'
       + '<div style="display:flex;gap:6px">'
       + '<button id="cg_copy" style="' + B + 'flex:1;background:#1f8a5f;color:#fff">コピー</button>'
+      + '<button id="cg_diag" style="' + G + '">調べる</button>'
       + '<button id="cg_clear" style="' + G + '">クリア</button>'
       + '<button id="cg_close" style="' + G + '">閉じる</button>'
       + '</div><div id="cg_msg" style="margin-top:8px;font-size:12px;color:#6b7d87;min-height:2.6em"></div>';
     wire();
   }
   function msg(t, bad) { var m = document.getElementById('cg_msg'); if (m) { m.textContent = t; m.style.color = bad ? '#d85041' : '#1f8a5f'; } }
+  // 画面の作りを調べて、原因切り分け用のメモを作る（中身の行データは入れない）
+  function diagnose() {
+    var L = [];
+    L.push('== circus画面しらべ ==');
+    var ts = scan(document);
+    L.push('表の候補: ' + ts.length + '個');
+    ts.forEach(function (t, i) {
+      var m = t.m;
+      L.push(' [' + (i + 1) + '] ' + (m.length - 1) + '行×' + (m[0] || []).length + '列  1行目: ' + (m[0] || []).join(' | ').slice(0, 200));
+    });
+    var navs = [];
+    Array.prototype.forEach.call(document.querySelectorAll('a,button'), function (n) {
+      if (mine(n)) return;
+      var t = txt(n);
+      if (!t || t.length > 12) return;
+      if (!/^(\d{1,3}|次|前|次へ|前へ|最後|最初|もっと見る|さらに表示|続き.*|Next|Prev|next|prev|›|‹|»|«|＞|＜|>|<|→|←|\.\.\.)$/.test(t)) return;
+      var dis = n.disabled || (n.closest && n.closest('[aria-disabled="true"],[disabled],.disabled')) ? '(無効)' : '';
+      var hr = n.tagName === 'A' && n.getAttribute('href') && n.getAttribute('href') !== '#' && !/^javascript:/i.test(n.getAttribute('href')) ? '(リンク)' : '(ボタン)';
+      navs.push('「' + t + '」' + hr + dis);
+    });
+    L.push('ページ送りらしきもの: ' + (navs.length ? navs.slice(0, 20).join(' ') : 'なし'));
+    var sel = document.querySelectorAll('select');
+    var selTxt = [];
+    Array.prototype.forEach.call(sel, function (x) { if (mine(x)) return; var t = txt(x); if (t && t.length < 40) selTxt.push('「' + t.slice(0, 30) + '」'); });
+    L.push('選択欄: ' + (selTxt.length ? selTxt.slice(0, 6).join(' ') : 'なし'));
+    L.push('スクロール: ページ全体' + document.body.scrollHeight + 'px / 画面' + window.innerHeight + 'px');
+    var inner = 0;
+    Array.prototype.forEach.call(document.querySelectorAll('div'), function (d) {
+      if (mine(d)) return;
+      if (d.scrollHeight > d.clientHeight + 100 && /auto|scroll/.test(getComputedStyle(d).overflowY)) inner++;
+    });
+    L.push('中でスクロールする箱: ' + inner + '個');
+    L.push('要素数: table ' + document.querySelectorAll('table').length + ' / div ' + document.querySelectorAll('div').length);
+    L.push('画面の幅: ' + window.innerWidth + 'px');
+    return L.join('\n');
+  }
+
   function copyAll() {
     var d = store();
     if (!d.head || !d.rows.length) return msg('まだ何も貯まっていません', 1);
@@ -1982,6 +2058,12 @@ function CIRCUS_GRAB() {
       msg(r.add + '行追加' + (r.dup ? '（重複' + r.dup + '行は除外）' : '') + '。次のページへどうぞ');
     };
     g('cg_copy').onclick = copyAll;
+    g('cg_diag').onclick = function () {
+      var rep = diagnose();
+      var done = function () { msg('調べた結果をコピーしました。チャットに貼り付けてください（1行目に列名が入ります。個人名があれば消してから送ってください）'); };
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(rep).then(done, function () { fallback(rep, done); });
+      else fallback(rep, done);
+    };
     g('cg_clear').onclick = function () { save({ head: null, rows: [] }); g('cg_n').textContent = '0'; msg('貯めた分を消しました'); };
     g('cg_close').onclick = function () { auto.stop = true; box.remove(); };
   }
