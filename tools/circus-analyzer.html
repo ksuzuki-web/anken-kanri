@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>circus 成約パターン分析</title>
-<meta name="claude:search" content="人材紹介エージェントの選考実績CSV・Excelを読み込み、候補者の属性別および企業別の内定率を集計する分析ツール。年齢・資格・年収などの属性ごとに内定率と95%信頼区間、全体比のリフトを出し、企業×属性のクロス表と勝ちパターンを抽出して、社内ナレッジ用のMarkdownを書き出す。白基調にネイビー文字と赤アクセントの業務ツール画面。成約実績アナライザー、内定率分析ダッシュボードとも呼べる。">
+<meta name="claude:search" content="人材紹介エージェントの選考実績を、CSV・Excelのファイル読み込み、管理画面の表をコピーして貼り付け、またはブックマークレットでの取り込みから集計する分析ツール。候補者の属性別・企業別の内定率と95%信頼区間、全体比のリフトを出し、企業×属性のクロス表と勝ちパターンを抽出して、社内ナレッジ用のMarkdownを書き出す。白基調にネイビー文字と赤アクセントの業務ツール画面。成約実績アナライザー、内定率分析ダッシュボードとも呼べる。">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700&family=Montserrat:wght@600;700&display=swap" rel="stylesheet">
@@ -78,6 +78,24 @@ section.panel.on{display:block}
 .card > h2 + .note{margin-bottom:14px}
 .note{font-size:12px;color:var(--muted)}
 .row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+
+/* 取り込み */
+.ways{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:10px;margin-bottom:4px}
+.way{border:1px solid var(--line);border-radius:8px;padding:10px 12px;font-size:12px;color:var(--muted);background:var(--bg)}
+.way b{display:block;font-size:12.5px;color:var(--ink);margin-bottom:2px}
+.paste{width:100%;min-height:88px;font-family:inherit;font-size:13px;border:2px dashed var(--line);border-radius:8px;background:var(--surface);padding:12px;color:var(--ink);resize:vertical}
+.paste:focus{border-color:var(--red);border-style:solid;outline:none}
+.modeline{display:flex;flex-wrap:wrap;gap:6px 16px;align-items:center;margin:10px 0}
+.modeline label{display:flex;gap:6px;align-items:center;font-size:12.5px}
+.modeline input{accent-color:var(--red)}
+.stock{font-size:12.5px;background:var(--navy-soft);border-radius:7px;padding:8px 12px;margin-top:10px;display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center}
+.stock b{font-family:var(--font-num)}
+.bm{display:inline-block;background:var(--red);color:#fff;border-radius:7px;padding:9px 18px;font-size:13px;font-weight:700;text-decoration:none;cursor:grab}
+.bm:active{cursor:grabbing}
+.steps{margin:10px 0 0;padding-left:1.3em;font-size:12.5px;color:var(--muted)}
+.steps li{margin-bottom:3px}
+.steps b{color:var(--ink)}
+code.inline{background:var(--navy-soft);border-radius:4px;padding:1px 6px;font-size:12px}
 
 /* 読み込み */
 .drop{border:2px dashed var(--line);border-radius:10px;background:var(--surface);padding:26px 20px;text-align:center;transition:border-color .15s,background .15s}
@@ -194,8 +212,24 @@ textarea{width:100%;min-height:440px;font-family:ui-monospace,SFMono-Regular,Men
 
   <section class="panel" id="p-load">
     <div class="card">
-      <h2>1. circusからエクスポートした実績ファイルを読み込む</h2>
-      <p class="note">CSV（UTF-8 / Shift_JIS 自動判定）と Excel（.xlsx / .xls）に対応。1行＝1応募（1選考）のデータを想定しています。読み込みはすべてブラウザ内で完結し、どこにも送信されません。</p>
+      <h2>1. データを取り込む</h2>
+      <p class="note">3つのやり方があります。どれで入れても分析は同じです。取り込みも集計もブラウザ内で完結し、どこにも送信されません。</p>
+      <div class="ways">
+        <div class="way"><b>A. ファイル</b>circusからCSV/Excelで書き出せる場合はこれが一番確実です。</div>
+        <div class="way"><b>B. 画面からコピー＆貼り付け</b>circusの一覧を選択してコピーし、下の枠に貼り付けます。書き出し不要。</div>
+        <div class="way"><b>C. ブックマークレット</b>circusの画面でボタンを押すだけ。ページをまたいで貯められます。</div>
+      </div>
+      <div class="modeline">
+        <span class="note">取り込みかた：</span>
+        <label><input type="radio" name="imode" value="replace" checked> 置き換える</label>
+        <label><input type="radio" name="imode" value="append"> 今のデータに追加する（ページ送りの分を貯める）</label>
+      </div>
+      <div class="stock" id="stock"></div>
+    </div>
+
+    <div class="card">
+      <h2>A. ファイルを読み込む</h2>
+      <p class="note">CSV（UTF-8 / Shift_JIS 自動判定）と Excel（.xlsx / .xls）に対応。1行＝1応募（1選考）のデータを想定しています。</p>
       <div class="drop" id="drop">
         <p>ここにファイルをドラッグ＆ドロップ</p>
         <div class="note" style="margin-bottom:12px">または</div>
@@ -206,6 +240,29 @@ textarea{width:100%;min-height:440px;font-family:ui-monospace,SFMono-Regular,Men
         </div>
       </div>
       <div id="fileinfo" class="note" style="margin-top:12px"></div>
+    </div>
+
+    <div class="card">
+      <h2>B. circusの画面からコピーして貼り付ける</h2>
+      <p class="note">circusの一覧画面で表をドラッグ選択（または Ctrl+A / ⌘+A）してコピーし、下の枠をクリックして Ctrl+V / ⌘+V で貼り付けてください。表の見出し行ごとコピーすると列名が自動で付きます。ページ送りがある場合は、上の「追加する」を選んでから1ページずつ貼り付けると貯まっていきます。</p>
+      <textarea class="paste" id="pastezone" placeholder="ここをクリックして貼り付け（Ctrl+V / ⌘+V）" spellcheck="false"></textarea>
+      <div id="pasteinfo" class="note" style="margin-top:8px"></div>
+    </div>
+
+    <div class="card">
+      <h2>C. ブックマークレットでワンクリック取り込み</h2>
+      <p class="note">circusの画面に小さなパネルを出して、表示中の表を1クリックで取り込みます。ページを送りながら「このページを追加」を押していけば、何ページ分でも貯めてから一度にコピーできます。</p>
+      <div class="row" style="margin:12px 0 4px">
+        <a class="bm" id="bmlink" href="#" draggable="true">circus取り込み</a>
+        <button class="btn ghost" id="bmcopy">コードをコピー</button>
+      </div>
+      <ol class="steps">
+        <li>上の赤いボタンを<b>ブックマークバーにドラッグ</b>して登録します（ドラッグできない場合は「コードをコピー」を押し、ブックマークを手動で新規作成してURL欄に貼り付けてください）。</li>
+        <li>circusの実績一覧を開いて、登録したブックマークを<b>クリック</b>します。画面の右下にパネルが出ます。</li>
+        <li>パネルの<b>「＋このページを追加」</b>を押す → 次のページへ進む → また押す、を繰り返します。</li>
+        <li>最後に<b>「コピー」</b>を押し、このツールに戻って上のBの枠に貼り付けます。</li>
+      </ol>
+      <p class="note" style="margin-top:10px">Chrome / Edge での利用を想定しています。画面に出ている表を読み取るだけで、circusへの書き込みや送信は一切行いません。表の作りによっては列がうまく取れないことがあります。その場合はAかBをお使いください。</p>
     </div>
 
     <div class="card" id="mapcard">
@@ -488,7 +545,8 @@ const S = {
   crossAttr: '',
   patDir: 'high',
   compSort: { key: 'rate', dir: -1 },
-  fileName: ''
+  fileName: '',
+  sources: {}     // 取り込み元ごとの回数（出所の表示用）
 };
 
 /* ---------- サンプルデータ（架空・デモ用） ---------- */
@@ -1466,25 +1524,156 @@ function refresh() {
   saveMap();
   renderMapping();
   renderAll();
+  renderStock();
   snap();
+}
+
+/* ---------- 貼り付けられたHTMLの表を行列にする ---------- */
+function tableFromHTML(html) {
+  // DOMParserで解析するだけで、このページには一切挿入しない（スクリプトも画像も動かない）
+  const doc = new DOMParser().parseFromString(html, 'text/html');
+  const cand = [];
+  doc.querySelectorAll('table').forEach(t => {
+    if (t.querySelector('table')) return;                       // 入れ子の外枠は飛ばす
+    cand.push({ el: t, size: t.querySelectorAll('td,th').length, aria: false });
+  });
+  doc.querySelectorAll('[role=table],[role=grid]').forEach(g => {
+    if (g.closest('table')) return;
+    cand.push({ el: g, size: g.querySelectorAll('[role=cell],[role=gridcell],[role=columnheader]').length, aria: true });
+  });
+  if (!cand.length) return null;
+  const best = cand.sort((a, b) => b.size - a.size)[0];
+  const clean = x => (x.textContent || '').replace(/\s+/g, ' ').trim();
+  const m = [];
+  if (best.aria) {
+    best.el.querySelectorAll('[role=row]').forEach(r => {
+      const c = [...r.querySelectorAll('[role=cell],[role=gridcell],[role=columnheader]')].map(clean);
+      if (c.length) m.push(c);
+    });
+  } else {
+    [...best.el.rows].forEach(r => {
+      const c = [...r.cells].map(clean);
+      if (c.length) m.push(c);
+    });
+  }
+  return m.length >= 2 ? m : null;
+}
+
+/* ---------- 取り込み（置き換え / 追加） ---------- */
+const STOCK_KEY = 'circus:stock';
+
+function importMode() {
+  const r = document.querySelector('input[name=imode]:checked');
+  return r ? r.value : 'replace';
+}
+
+// 取り込んだ表を、今のデータに置き換えるか積み増すか
+function ingest(table, label) {
+  if (!table || !table.rows.length) throw new Error('データ行が見つかりませんでした。見出し行ごと取り込めているか確認してください。');
+  const append = importMode() === 'append' && S.table && !S.sample;
+  let added = table.rows.length, dup = 0;
+  if (append) {
+    const sameShape = S.table.headers.length === table.headers.length;
+    if (!sameShape) throw new Error('今のデータと列の数が違うため追加できません（' + S.table.headers.length + '列 ↔ ' + table.headers.length + '列）。別の一覧なら「置き換える」を選んでください。');
+    const key = r => S.table.headers.map(h => r[h] ?? '').join('\u0001');
+    const seen = new Set(S.table.rows.map(key));
+    const rows = S.table.rows.slice();
+    added = 0;
+    for (const r0 of table.rows) {
+      // 列名が多少違っても、並び順で今のヘッダーに合わせる
+      const r = {};
+      S.table.headers.forEach((h, i) => { r[h] = r0[table.headers[i]] ?? ''; });
+      if (seen.has(key(r))) { dup++; continue; }
+      seen.add(key(r)); rows.push(r); added++;
+    }
+    S.table = { headers: S.table.headers, rows };
+    S.sources[label] = (S.sources[label] || 0) + 1;
+  } else {
+    S.table = table;
+    S.sources = { [label]: 1 };
+  }
+  S.fileName = Object.entries(S.sources).map(([k, v]) => v > 1 ? k + ' ×' + v : k).join(' ＋ ');
+  S.sample = false;
+  autoMap(true);
+  refresh();
+  saveStock();
+  return { added, dup, total: S.table.rows.length };
+}
+
+function saveStock() {
+  try {
+    if (S.sample || !S.table) { localStorage.removeItem(STOCK_KEY); return; }
+    const json = JSON.stringify({ table: S.table, fileName: S.fileName, sources: S.sources });
+    if (json.length < 3000000) localStorage.setItem(STOCK_KEY, json);
+  } catch (e) { /* 容量超過などは黙って諦める */ }
+}
+function loadStock() {
+  try {
+    const d = JSON.parse(localStorage.getItem(STOCK_KEY) || 'null');
+    if (d && d.table && d.table.headers && d.table.rows && d.table.rows.length) return d;
+  } catch (e) { }
+  return null;
+}
+function clearStock() {
+  try { localStorage.removeItem(STOCK_KEY); } catch (e) { }
+  loadSample();
+  renderStock();
+  go('load');
+}
+
+function renderStock() {
+  const box = $('#stock'); if (!box) return;
+  box.innerHTML = '';
+  if (S.sample || !S.table) {
+    box.append(el('span', { text: 'いまはサンプルデータ（架空）を表示しています。実データを取り込むと置き換わります。' }));
+    return;
+  }
+  box.append(el('span', { html: '取り込み済み <b>' + S.table.rows.length + '</b> 行 / ' + S.table.headers.length + ' 列' }));
+  box.append(el('span', { class: 'note', text: '出所：' + (S.fileName || '—') }));
+  box.append(el('button', { class: 'btn ghost', style: 'margin-left:auto;padding:5px 12px', onclick: clearStock }, '取り込みデータを消す'));
+}
+
+function sayPaste(msg, bad) {
+  const i = $('#pasteinfo');
+  i.textContent = msg;
+  i.style.color = bad ? 'var(--red)' : 'var(--good)';
 }
 
 /* ---------- ファイル受け取り ---------- */
 async function accept(file) {
   try {
     const { table } = await readFile(file);
-    if (!table.rows.length) throw new Error('データ行が見つかりませんでした。ヘッダー行とデータが入っているか確認してください。');
-    S.table = table;
-    S.fileName = file.name;
-    S.sample = false;
-    autoMap(true);
-    refresh();
+    const r = ingest(table, file.name);
     go('sum');
+    sayPaste(file.name + ' を取り込みました（' + r.added + '行追加 / 合計' + r.total + '行' + (r.dup ? ' / 重複' + r.dup + '行は除外' : '') + '）');
   } catch (e) {
     $('#banners').prepend(el('div', { class: 'banner err' }, [el('strong', { text: '読み込めませんでした：' }), el('span', { text: e.message })]));
     go('load');
   }
 }
+
+/* ---------- 貼り付け受け取り ---------- */
+$('#pastezone').addEventListener('paste', e => {
+  e.preventDefault();
+  const cd = e.clipboardData;
+  if (!cd) return;
+  const html = cd.getData('text/html');
+  const text = cd.getData('text/plain');
+  try {
+    let matrix = html ? tableFromHTML(html) : null;
+    if (!matrix) {
+      if (!text || !text.trim()) throw new Error('貼り付けられた内容が空です。');
+      matrix = parseDelimited(text);
+    }
+    const r = ingest(toTable(matrix), '画面から貼り付け');
+    $('#pastezone').value = '';
+    sayPaste(r.added + '行を取り込みました（合計' + r.total + '行' + (r.dup ? ' / 重複' + r.dup + '行は除外' : '') + '）。サマリータブで結果を確認してください。');
+    renderStock();
+  } catch (err) {
+    $('#pastezone').value = '';
+    sayPaste('取り込めませんでした：' + err.message, true);
+  }
+});
 const drop = $('#drop');
 ['dragenter', 'dragover'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add('hot'); }));
 ['dragleave', 'drop'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove('hot'); }));
@@ -1492,6 +1681,140 @@ drop.addEventListener('drop', e => { const f = e.dataTransfer.files[0]; if (f) a
 $('#pick').addEventListener('click', () => $('#file').click());
 $('#file').addEventListener('change', e => { const f = e.target.files[0]; if (f) accept(f); });
 $('#loadSample').addEventListener('click', () => { loadSample(); go('sum'); });
+
+/* ---------- ブックマークレット ----------
+   この関数はこのページでは実行しない。文字列化してブックマークのURLにする。
+   circusの画面側で動き、表示中の表を読み取って貯める小さなパネルを出す。 */
+function CIRCUS_GRAB() {
+  var KEY = '__circus_grab_v1', PID = '__circus_grab_panel';
+  var prev = document.getElementById(PID); if (prev) prev.remove();
+  var txt = function (x) { return (x.innerText || x.textContent || '').replace(/\s+/g, ' ').trim(); };
+  function findTables() {
+    var out = [];
+    Array.prototype.forEach.call(document.querySelectorAll('table'), function (t) {
+      if (t.querySelector('table')) return;
+      var n = t.querySelectorAll('td,th').length;
+      if (n >= 6) out.push({ el: t, n: n, aria: false });
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('[role=table],[role=grid]'), function (g) {
+      if (g.closest('table')) return;
+      var n = g.querySelectorAll('[role=cell],[role=gridcell],[role=columnheader]').length;
+      if (n >= 6) out.push({ el: g, n: n, aria: true });
+    });
+    return out.sort(function (a, b) { return b.n - a.n; });
+  }
+  function matrixOf(t) {
+    var m = [];
+    if (t.aria) {
+      Array.prototype.forEach.call(t.el.querySelectorAll('[role=row]'), function (r) {
+        var c = Array.prototype.map.call(r.querySelectorAll('[role=cell],[role=gridcell],[role=columnheader]'), txt);
+        if (c.length) m.push(c);
+      });
+    } else {
+      Array.prototype.forEach.call(t.el.rows, function (r) {
+        var c = Array.prototype.map.call(r.cells, txt);
+        if (c.length) m.push(c);
+      });
+    }
+    return m;
+  }
+  function store() { try { return JSON.parse(sessionStorage.getItem(KEY) || 'null') || { head: null, rows: [] }; } catch (e) { return { head: null, rows: [] }; } }
+  function save(d) { try { sessionStorage.setItem(KEY, JSON.stringify(d)); } catch (e) { } }
+
+  var tables = findTables(), pick = 0;
+  var box = document.createElement('div');
+  box.id = PID;
+  box.style.cssText = 'position:fixed;right:16px;bottom:16px;z-index:2147483647;width:280px;background:#fff;color:#233d4c;border:1px solid #e1e7ea;border-radius:10px;box-shadow:0 8px 28px rgba(35,61,76,.22);font:13px/1.6 "Noto Sans JP",sans-serif;padding:12px 14px';
+  function html() {
+    var d = store();
+    var opts = tables.map(function (t, i) {
+      return '<option value="' + i + '"' + (i === pick ? ' selected' : '') + '>表' + (i + 1) + '（' + matrixOf(t).length + '行）</option>';
+    }).join('');
+    return '<div style="font-weight:700;margin-bottom:6px">circus取り込み</div>'
+      + (tables.length
+        ? '<div style="margin-bottom:8px"><select id="cg_sel" style="width:100%;padding:4px;border:1px solid #e1e7ea;border-radius:5px;font:inherit">' + opts + '</select></div>'
+        : '<div style="color:#d85041;margin-bottom:8px">このページに表が見つかりません。一覧画面で押してください。</div>')
+      + '<div style="background:#e8eef2;border-radius:6px;padding:6px 9px;margin-bottom:9px">貯めた行数：<b id="cg_n">' + d.rows.length + '</b></div>'
+      + '<div style="display:flex;flex-wrap:wrap;gap:6px">'
+      + '<button id="cg_add" style="flex:1;background:#233d4c;color:#fff;border:0;border-radius:6px;padding:7px 10px;font:inherit;font-weight:700;cursor:pointer">＋このページを追加</button>'
+      + '<button id="cg_copy" style="flex:1;background:#d85041;color:#fff;border:0;border-radius:6px;padding:7px 10px;font:inherit;font-weight:700;cursor:pointer">コピー</button>'
+      + '<button id="cg_clear" style="background:transparent;border:1px solid #e1e7ea;border-radius:6px;padding:7px 10px;font:inherit;cursor:pointer">クリア</button>'
+      + '<button id="cg_close" style="background:transparent;border:1px solid #e1e7ea;border-radius:6px;padding:7px 10px;font:inherit;cursor:pointer">閉じる</button>'
+      + '</div><div id="cg_msg" style="margin-top:8px;font-size:12px;color:#6b7d87"></div>';
+  }
+  function msg(t, bad) { var m = document.getElementById('cg_msg'); if (m) { m.textContent = t; m.style.color = bad ? '#d85041' : '#1f8a5f'; } }
+  function wire() {
+    var sel = document.getElementById('cg_sel');
+    if (sel) sel.onchange = function () { pick = +sel.value; };
+    document.getElementById('cg_add').onclick = function () {
+      if (!tables.length) return msg('表が見つかりません', 1);
+      var m = matrixOf(tables[pick]);
+      if (m.length < 2) return msg('行が足りません', 1);
+      var d = store(), head = m[0], body = m.slice(1), add = 0, dup = 0;
+      if (!d.head) d.head = head;
+      var seen = {};
+      d.rows.forEach(function (r) { seen[r.join('\u0001')] = 1; });
+      body.forEach(function (r) {
+        while (r.length < d.head.length) r.push('');
+        r = r.slice(0, d.head.length);
+        var k = r.join('\u0001');
+        if (seen[k]) { dup++; return; }
+        seen[k] = 1; d.rows.push(r); add++;
+      });
+      save(d);
+      document.getElementById('cg_n').textContent = d.rows.length;
+      msg(add + '行追加' + (dup ? '（重複' + dup + '行は除外）' : '') + '。次のページへどうぞ');
+    };
+    document.getElementById('cg_copy').onclick = function () {
+      var d = store();
+      if (!d.head || !d.rows.length) return msg('まだ何も貯まっていません', 1);
+      var tsv = [d.head].concat(d.rows).map(function (r) { return r.join('\t'); }).join('\n');
+      var done = function () { msg(d.rows.length + '行をコピーしました。分析ツールに貼り付けてください'); };
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(tsv).then(done, function () { fallback(tsv, done); });
+      } else fallback(tsv, done);
+    };
+    document.getElementById('cg_clear').onclick = function () {
+      save({ head: null, rows: [] });
+      document.getElementById('cg_n').textContent = '0';
+      msg('貯めた分を消しました');
+    };
+    document.getElementById('cg_close').onclick = function () { box.remove(); };
+  }
+  function fallback(tsv, done) {
+    var ta = document.createElement('textarea');
+    ta.value = tsv; ta.style.cssText = 'position:fixed;left:-9999px';
+    document.body.appendChild(ta); ta.select();
+    try { document.execCommand('copy'); done(); } catch (e) { msg('コピーできませんでした', 1); }
+    ta.remove();
+  }
+  box.innerHTML = html();
+  document.body.appendChild(box);
+  wire();
+}
+
+function setupBookmarklet() {
+  const code = 'javascript:(' + encodeURIComponent(CIRCUS_GRAB.toString()).replace(/'/g, '%27') + ')()';
+  const link = $('#bmlink');
+  link.setAttribute('href', code);
+  link.addEventListener('click', e => {
+    e.preventDefault();
+    sayBm('クリックでは動きません。このボタンをブックマークバーにドラッグするか、「コードをコピー」を押してブックマークのURLに貼り付けてください。');
+  });
+  $('#bmcopy').addEventListener('click', async e => {
+    try {
+      await navigator.clipboard.writeText(code);
+      e.target.textContent = 'コピーしました';
+      setTimeout(() => e.target.textContent = 'コードをコピー', 1800);
+      sayBm('コピーしました。ブックマークを新規作成し、URL欄に貼り付けて保存してください。');
+    } catch (err) { sayBm('コピーできませんでした。赤いボタンをブックマークバーにドラッグしてください。'); }
+  });
+}
+function sayBm(t) {
+  let n = $('#bmmsg');
+  if (!n) { n = el('div', { id: 'bmmsg', class: 'note', style: 'margin-top:8px' }); $('#bmcopy').parentElement.after(n); }
+  n.textContent = t;
+}
 
 function loadSample() {
   S.table = sampleTable();
@@ -1523,7 +1846,11 @@ function start(d) {
     if (d.attrOn) S.attrOn = d.attrOn;
     if (d.resultClass) S.resultClass = d.resultClass;
   } else {
-    loadSample();
+    const stock = loadStock();
+    if (stock) {
+      S.table = stock.table; S.fileName = stock.fileName || '取り込みデータ'; S.sources = stock.sources || {}; S.sample = false;
+      autoMap(true);
+    } else loadSample();
   }
   if (d.minN) S.minN = d.minN;
   if (d.crossAttr) S.crossAttr = d.crossAttr;
@@ -1531,6 +1858,7 @@ function start(d) {
   refresh();
   go(d.tab || 'sum');
 }
+setupBookmarklet();
 if (window.claude && window.claude.hot && window.claude.hot.ready) window.claude.hot.ready(start);
 else start({});
 </script>
